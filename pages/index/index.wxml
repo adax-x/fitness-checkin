@@ -1,0 +1,133 @@
+<view class="container" style="background:{{theme.soft}};">
+  <view class="summary" style="background:{{theme.deep}};" bindtap="showPartDetail" data-range="all">
+    <view class="summary-num">{{stats.total}} 天</view>
+    <view class="summary-label">累计健身打卡</view>
+  </view>
+
+  <view class="stats">
+    <view class="stat" bindtap="showPartDetail" data-range="month">
+      <view class="num" style="color:{{theme.main}};">{{stats.month}}</view>
+      <view class="label">本月</view>
+    </view>
+    <view class="stat">
+      <view class="num">{{stats.week}}</view>
+      <view class="label">本周</view>
+    </view>
+    <view class="stat">
+      <view class="num" style="color:#E8A33D;">{{stats.streak}}</view>
+      <view class="label">连续天数</view>
+    </view>
+  </view>
+
+  <view class="theme-row">
+    <view class="theme-label">主题</view>
+    <view wx:for="{{themeList}}" wx:key="key"
+          class="theme-dot {{themeKey===item.key?'on':''}}"
+          style="background:{{item.deep}};"
+          data-key="{{item.key}}" bindtap="switchTheme"></view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-head">
+      <view class="title">{{year}}年{{month}}月</view>
+      <view class="head-actions">
+        <view class="view-toggle" bindtap="switchViewMode">
+          <view class="toggle-item {{viewMode==='month'?'on':''}}">月</view>
+          <view class="toggle-item {{viewMode==='year'?'on':''}}">年</view>
+        </view>
+        <view class="pager">
+          <view class="pager-btn" bindtap="prevMonth">‹</view>
+          <view class="pager-btn" bindtap="nextMonth">›</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 月视图 -->
+    <block wx:if="{{viewMode === 'month'}}">
+      <view class="weekdays">
+        <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
+      </view>
+
+      <view class="calendar">
+        <block wx:for="{{calendar}}" wx:key="date">
+          <view class="cell {{item.isEmpty ? 'empty' : ''}} {{item.isChecked ? 'done' : ''}} {{item.isToday ? 'today' : ''}} {{item.isFuture ? 'future' : ''}}"
+                style="{{item.isChecked ? 'background:'+theme.light+';border-color:'+theme.border+';' : ''}}"
+                data-date="{{item.date}}" bindtap="toggleDay">
+            <view class="day" style="{{item.isChecked ? 'color:'+theme.deep : ''}}">{{item.day}}</view>
+            <view wx:if="{{item.isChecked && item.parts.length > 0}}" class="cell-parts">
+              <view wx:for="{{item.parts}}" wx:for-item="p" wx:key="*this" class="pt" style="color:{{theme.deep}};">{{p}}</view>
+            </view>
+            <view wx:elif="{{item.isChecked}}" class="tick" style="background:{{theme.main}};">✓</view>
+          </view>
+        </block>
+      </view>
+    </block>
+
+    <!-- 年视图 -->
+    <block wx:else>
+      <view class="year-grid">
+        <block wx:for="{{yearGrid}}" wx:for-item="m" wx:key="month">
+          <view class="year-month {{m.isCurrent ? 'current' : ''}}" style="{{m.isCurrent ? 'background:'+theme.main+'1A;' : ''}}">
+            <view class="year-month-title">{{m.month}}月</view>
+            <view class="year-weekdays">
+              <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
+            </view>
+            <view class="year-days">
+              <block wx:for="{{m.cells}}" wx:for-item="c" wx:key="index">
+                <view wx:if="{{c.isEmpty}}" class="year-day empty"></view>
+                <view wx:else class="year-day {{c.isChecked ? 'checked' : ''}} {{c.isToday ? 'today' : ''}}"
+                      style="{{c.isChecked ? 'color:'+theme.main+';' : ''}}">{{c.day}}</view>
+              </block>
+            </view>
+          </view>
+        </block>
+      </view>
+    </block>
+
+    <view class="parts-bar">
+      <view class="parts-label">部位</view>
+      <view wx:for="{{partsList}}" wx:key="name" class="part-wrap">
+        <view class="part-btn {{item.selected ? 'on' : ''}}"
+              style="{{item.selected ? 'background:'+theme.main+';border-color:'+theme.main+';' : ''}}"
+              data-part="{{item.name}}" bindtap="togglePart">{{item.name}}</view>
+        <view wx:if="{{partsEditable}}" class="part-sort">
+          <view class="sort-btn" data-dir="up" data-part="{{item.name}}" bindtap="movePart">↑</view>
+          <view class="sort-btn" data-dir="down" data-part="{{item.name}}" bindtap="movePart">↓</view>
+        </view>
+        <view wx:if="{{partsEditable}}" class="part-del" data-part="{{item.name}}" bindtap="removePart">×</view>
+      </view>
+      <view class="part-btn add" bindtap="openAddPartModal">+ 添加</view>
+      <view class="part-btn edit" bindtap="toggleEditParts">{{partsEditable ? '完成' : '编辑'}}</view>
+    </view>
+    <view class="tip">可多选部位（最多3个），再点日期打卡；点已打卡日期可取消</view>
+  </view>
+
+  <view class="reset-btn" bindtap="resetAll">重置所有数据</view>
+  <view class="foot">数据保存在微信云端，同一微信账号跨设备同步</view>
+
+  <!-- 部位统计弹层 -->
+  <view class="modal-mask" wx:if="{{showPartModal}}" bindtap="closePartModal"></view>
+  <view class="modal" wx:if="{{showPartModal}}">
+    <view class="modal-title" style="color:{{theme.deep}};">{{partModalTitle}}</view>
+    <view class="modal-list">
+      <view wx:for="{{partStats}}" wx:key="name" class="modal-row">
+        <view class="modal-part">{{item.name}}</view>
+        <view class="modal-bar">
+          <view class="modal-bar-fill" style="width:{{item.count > 0 ? (item.count*100/(partStats[0].count || 1)) : 0}}%;background:{{theme.main}};"></view>
+        </view>
+        <view class="modal-count">{{item.count}}次</view>
+      </view>
+    </view>
+    <view class="modal-close" bindtap="closePartModal">关闭</view>
+  </view>
+
+  <!-- 添加部位弹层（自定义输入框） -->
+  <view class="modal-mask" wx:if="{{showAddPartModal}}" bindtap="closeAddPartModal"></view>
+  <view class="modal" wx:if="{{showAddPartModal}}">
+    <view class="modal-title" style="color:{{theme.deep}};">添加部位</view>
+    <view class="modal-desc">给自己的训练起个名字</view>
+    <input class="custom-input" placeholder="例如：瑜伽、跳绳、爬山" value="{{newPartName}}" bindinput="onNewPartInput" maxlength="10" />
+    <view class="modal-close" bindtap="confirmAddPart">添加</view>
+    <view class="modal-close cancel" bindtap="closeAddPartModal">取消</view>
+  </view>
+</view>

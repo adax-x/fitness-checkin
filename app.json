@@ -1,0 +1,26 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/group/group"
+  ],
+  "window": {
+    "navigationBarTitleText": "健身打卡",
+    "navigationBarBackgroundColor": "#0E5B3C",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#F1F6F3",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "color": "#6E8479",
+    "selectedColor": "#0E5B3C",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "打卡" },
+      { "pagePath": "pages/group/group", "text": "小组" }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents"
+}

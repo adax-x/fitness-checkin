@@ -1,0 +1,165 @@
+<view class="container">
+  <!-- 空态 -->
+  <view wx:if="{{!group._id}}" class="empty">
+    <view class="empty-title">还没有加入小组</view>
+    <view class="empty-desc">创建一个小组，或输入好友的6位邀请码加入</view>
+    <view class="empty-btn" bindtap="createGroup">创建我的小组</view>
+    <view class="divider"><view class="divider-line"></view><view class="divider-text">或</view><view class="divider-line"></view></view>
+    <input class="code-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
+    <view class="empty-btn join" bindtap="joinByCode">加入小组</view>
+  </view>
+
+  <block wx:if="{{group._id}}">
+    <view class="g-summary" style="background:{{myColor}};">
+      <view class="g-head">
+        <view class="g-name" bindtap="openGroupNameModal">{{group.name}} ✎</view>
+        <view class="g-switch" bindtap="openSwitchModal">管理小组 ›</view>
+      </view>
+      <view class="g-member-count">{{group.members.length}} / 6 人 · 点头像改资料</view>
+      <view class="g-members">
+        <view wx:for="{{group.members}}" wx:key="openid" class="g-member" data-openid="{{item.openid}}" data-member="{{item}}" bindtap="onMemberTap">
+          <view class="g-avatar-wrap">
+            <view wx:if="{{item.openid === myOpenid}}" class="g-avatar-plain">
+              <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
+              <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
+            </view>
+            <view wx:else class="g-avatar-ring" style="border-color:{{item.color}};">
+              <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
+              <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
+            </view>
+            <view wx:if="{{kingOpenid === item.openid && kingOpenid}}" class="king-crown">👑</view>
+          </view>
+          <view class="g-name-text">{{item.nickname || ('成员' + (index+1))}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="panel">
+      <view class="panel-head">
+        <view class="title">{{year}}年{{month}}月</view>
+        <view class="pager">
+          <view class="pager-btn" bindtap="prevMonth">‹</view>
+          <view class="pager-btn" bindtap="nextMonth">›</view>
+        </view>
+      </view>
+
+      <view class="weekdays">
+        <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
+      </view>
+
+      <view class="calendar">
+        <block wx:for="{{calendar}}" wx:key="date">
+          <view class="g-cell {{item.isEmpty ? 'empty' : ''}} {{item.isToday ? 'today' : ''}}"
+                style="{{item.cellStyle}}"
+                data-date="{{item.date}}">
+            <view class="g-day">{{item.day}}</view>
+          </view>
+        </block>
+      </view>
+
+      <view class="king-banner" wx:if="{{kingOpenid}}">🏆 本月健身王：{{kingName}}</view>
+    </view>
+
+    <view class="invite-btn" bindtap="openInviteModal" style="background:{{myColor}};border-color:{{myColor}};color:#fff;">邀请好友加入</view>
+  </block>
+</view>
+
+<!-- 我的资料弹窗 -->
+<view class="modal-mask" wx:if="{{showProfileModal}}" bindtap="closeProfileModal"></view>
+<view class="modal" wx:if="{{showProfileModal}}">
+  <view class="modal-title">我的资料</view>
+  <view class="modal-desc">用于小组内展示头像、昵称和颜色</view>
+  <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+    <image wx:if="{{myAvatar}}" src="{{myAvatar}}" class="modal-avatar" mode="aspectFill"></image>
+    <view wx:else class="modal-avatar modal-avatar-fallback">选头像</view>
+  </button>
+  <input type="nickname" class="modal-nickname" placeholder="点此设置昵称" value="{{myNickname}}" bindblur="onNicknameInput" />
+  <view class="color-label">我的小组颜色</view>
+  <view class="color-row">
+    <view wx:for="{{colorPalette}}" wx:key="*this"
+          class="color-dot {{myColor === item ? 'on' : ''}}"
+          style="background:{{item}};"
+          data-color="{{item}}" bindtap="chooseColor"></view>
+  </view>
+  <view class="modal-btn-primary" bindtap="closeProfileModal" style="background:{{myColor}};">完成</view>
+</view>
+
+<!-- 邀请弹窗 -->
+<view class="modal-mask" wx:if="{{showInviteModal}}" bindtap="closeInviteModal"></view>
+<view class="modal" wx:if="{{showInviteModal}}">
+  <view class="modal-title">邀请好友</view>
+
+  <button class="modal-btn-primary" open-type="share" style="background:{{myColor}};">直接分享给微信好友</button>
+
+  <view class="invite-code-big" style="color:{{myColor}};">{{group.inviteCode || '------'}}</view>
+
+  <view class="modal-btn-ghost" bindtap="closeInviteModal">完成</view>
+</view>
+
+<!-- 管理小组弹窗 -->
+<view class="modal-mask" wx:if="{{showSwitchModal}}" bindtap="closeSwitchModal"></view>
+<view class="modal" wx:if="{{showSwitchModal}}">
+  <view class="modal-title">我的小组（{{myGroupsList.length}}/6）</view>
+
+  <view class="switch-list">
+    <block wx:for="{{myGroupsList}}" wx:key="_id">
+      <view class="switch-item-wrap">
+        <view class="switch-item {{item._id === group._id ? 'on' : ''}}" data-id="{{item._id}}" bindtap="switchGroup"
+              style="{{item._id === group._id ? 'border-color:'+myColor+';background:'+myColor+'15;' : ''}}">
+          <view class="switch-item-name">{{item.name}}</view>
+          <view class="switch-item-info">{{item.members.length}}人 · {{item._id === group._id ? '当前' : '点击切换'}}</view>
+        </view>
+        <view class="switch-delete" data-id="{{item._id}}" catchtap="deleteGroup">删除</view>
+      </view>
+    </block>
+    <view wx:if="{{myGroupsList.length === 0}}" class="switch-empty">还没有小组，点下面按钮创建</view>
+  </view>
+
+  <view class="switch-section">
+    <view class="switch-label">新建小组</view>
+    <view class="modal-btn-ghost" bindtap="openCreateModal">+ 创建新小组</view>
+  </view>
+
+  <view class="switch-section">
+    <view class="switch-label">用邀请码加入</view>
+    <input class="switch-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
+    <view class="modal-btn-primary" bindtap="joinByCode" style="margin-top:16rpx;background:{{myColor}};">加入小组</view>
+  </view>
+</view>
+
+<!-- 创建小组弹窗 -->
+<view class="modal-mask" wx:if="{{showCreateModal}}" bindtap="closeCreateModal"></view>
+<view class="modal" wx:if="{{showCreateModal}}">
+  <view class="modal-title">新建小组</view>
+  <view class="modal-desc">给小组起个名字</view>
+  <input class="modal-nickname" placeholder="例如：健身搭子群" value="{{newGroupName}}" bindinput="onGroupNameInput" maxlength="20" />
+  <view class="modal-btn-primary" bindtap="confirmCreate" style="background:{{myColor}};">创建</view>
+  <view class="modal-btn-ghost" bindtap="closeCreateModal">取消</view>
+</view>
+
+<!-- 改小组名弹窗 -->
+<view class="modal-mask" wx:if="{{showRenameModal}}" bindtap="closeRenameModal"></view>
+<view class="modal" wx:if="{{showRenameModal}}">
+  <view class="modal-title">修改小组名</view>
+  <view class="modal-desc">所有成员都会看到新名字</view>
+  <input class="modal-nickname" value="{{groupNameInput}}" bindinput="onGroupNameEditInput" maxlength="20" focus="{{true}}" />
+  <view class="modal-btn-primary" bindtap="confirmGroupName" style="background:{{myColor}};">保存</view>
+  <view class="modal-btn-ghost" bindtap="closeRenameModal">取消</view>
+</view>
+
+<!-- 查看成员弹窗（只读） -->
+<view class="modal-mask" wx:if="{{showMemberModal}}" bindtap="closeMemberModal"></view>
+<view class="modal" wx:if="{{showMemberModal}}">
+  <view class="modal-title">成员信息</view>
+  <view class="modal-desc">这是 {{viewingMember.nickname || '成员'}} 的资料</view>
+  <button class="avatar-btn" disabled="true">
+    <image wx:if="{{viewingMember.avatar}}" src="{{viewingMember.avatar}}" class="modal-avatar" mode="aspectFill"></image>
+    <view wx:else class="modal-avatar modal-avatar-fallback">{{viewingMember.nickname ? viewingMember.nickname[0] : '?'}}</view>
+  </button>
+  <view class="viewing-name">{{viewingMember.nickname || '成员'}}</view>
+  <view class="viewing-color-row">
+    <view class="viewing-color-dot" style="background:{{viewingMember.color}};"></view>
+    <text style="color:{{viewingMember.color}};">我的颜色</text>
+  </view>
+  <view class="modal-btn-ghost" bindtap="closeMemberModal">关闭</view>
+</view>
