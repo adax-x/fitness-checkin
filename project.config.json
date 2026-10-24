@@ -1,7 +1,40 @@
 {
   "description": "健身打卡小程序",
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "tests"
+      },
+      {
+        "type": "folder",
+        "value": "scripts"
+      },
+      {
+        "type": "file",
+        "value": "AGENTS.md"
+      },
+      {
+        "type": "file",
+        "value": "DEPLOYMENT.md"
+      },
+      {
+        "type": "file",
+        "value": "VERSIONING.md"
+      },
+      {
+        "type": "file",
+        "value": "package.json"
+      },
+      {
+        "type": "file",
+        "value": "package-lock.json"
+      },
+      {
+        "type": "file",
+        "value": "database.rules.json"
+      }
+    ],
     "include": []
   },
   "setting": {

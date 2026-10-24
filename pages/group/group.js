@@ -1,543 +1,329 @@
-const db = wx.cloud.database()
+const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
+const api = require('../../utils/api')
 
-function pad(n) { return n < 10 ? '0' + n : '' + n }
-function fmt(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) }
-
-function buildCellStyle(openidsOnDay, colorMap) {
-  if (!openidsOnDay || openidsOnDay.length === 0) return 'background:#E7EDE9;'
-  var colors = openidsOnDay.map(function (o) { return colorMap[o] || '#cccccc' })
-  var n = colors.length
-  if (n === 1) return 'background:' + colors[0] + ';'
-  if (n === 2) return 'background:linear-gradient(to bottom,' + colors[0] + ' 0 50%,' + colors[1] + ' 50% 100%);'
-  if (n === 3) return 'background:conic-gradient(' + colors[0] + ' 0 120deg,' + colors[1] + ' 120deg 240deg,' + colors[2] + ' 240deg 360deg);'
-  if (n === 4) {
-    return 'background-image:linear-gradient(to right,' + colors[0] + ' 0 50%,' + colors[1] + ' 50% 100%),linear-gradient(to right,' + colors[2] + ' 0 50%,' + colors[3] + ' 50% 100%);background-size:100% 50%,100% 50%;background-position:top,bottom;background-repeat:no-repeat;'
-  }
-  var step = 100 / n
-  var parts = []
-  for (var i = 0; i < n; i++) parts.push(colors[i] + ' ' + (i * step) + '% ' + ((i + 1) * step) + '%')
-  return 'background:linear-gradient(to bottom,' + parts.join(',') + ');'
+function buildCellStyle(openids, colors) {
+  if (!openids.length) return 'background:#E7EDE9;'
+  var palette = openids.map(function (id) { return colors[id] || '#9AAEA3' })
+  if (palette.length === 1) return 'background:' + palette[0] + ';'
+  var step = 100 / palette.length
+  return 'background:linear-gradient(to bottom,' + palette.map(function (color, i) {
+    return color + ' ' + (i * step) + '% ' + ((i + 1) * step) + '%'
+  }).join(',') + ');'
 }
 
 Page({
   data: {
-    group: {},
-    myGroupsList: [],
-    year: 2026, month: 9, today: '',
-    calendar: [],
-    groupCheckins: {},
-    colorMap: {},
-    kingOpenid: '',
-    kingName: '',
-    myOpenid: '',
-    myAvatar: '',
-    myNickname: '',
-    inviteCodeInput: '',
-    showProfileModal: false,
-    showSwitchModal: false,
-    showInviteModal: false,
-    showCreateModal: false,
-    newGroupName: '',
-    groupNameInput: '',
-    colorPalette: ['#00C853', '#00B8D4', '#2979FF', '#AA00FF', '#FF2D78', '#FF1744', '#FF6D00', '#FFAB00'],
-    myColor: '',
-    showRenameModal: false,
-    showMemberModal: false,
-    viewingMember: {}
+    group: {}, myGroupsList: [], year: 0, month: 0, today: '',
+    calendar: [], groupCheckins: {}, colorMap: {}, kingOpenid: '', kingName: '',
+    myOpenid: '', myAvatar: '', myNickname: '', myColor: '#00C853',
+    inviteCodeInput: '', newGroupName: '', groupNameInput: '',
+    showProfileModal: false, showSwitchModal: false, showInviteModal: false,
+    showCreateModal: false, showRenameModal: false, showMemberModal: false, viewingMember: {},
+    colorPalette: ['#00C853', '#00B8D4', '#2979FF', '#AA00FF', '#FF2D78', '#FF1744', '#FF6D00', '#FFAB00']
   },
 
   onLoad: function (query) {
     var now = new Date()
-    this.setData({
-      year: now.getFullYear(),
-      month: now.getMonth() + 1,
-      today: fmt(now)
-    })
-    if (query && query.groupId) {
-      this.joinGroup(query.groupId)
-    } else {
-      this.loadMyGroup()
-    }
+    this.setData({ year: now.getFullYear(), month: now.getMonth() + 1, today: fmt(now) })
+    this._inviteGroupId = query && query.groupId
   },
-
   onShow: function () {
-    if (this.data.group && this.data.group._id) {
-      this.loadGroupCheckins()
-    }
+    this._visible = true
+    this.setData({ today: fmt(new Date()) })
+    if (this._mutating) return
+    if (this._inviteGroupId) {
+      var id = this._inviteGroupId
+      this._inviteGroupId = ''
+      this.joinGroup(id)
+    } else this.loadMyGroup()
   },
 
-  // ===== 创建小组：先弹命名框 =====
-  openCreateModal: function () {
-    this.setData({ showSwitchModal: false, showCreateModal: true, newGroupName: '' })
-  },
-  closeCreateModal: function () {
-    this.setData({ showCreateModal: false })
-  },
-  onGroupNameInput: function (e) {
-    this.setData({ newGroupName: e.detail.value })
-  },
-  confirmCreate: function () {
-    var name = (this.data.newGroupName || '').trim()
-    if (!name) name = '我的健身小组'
-    var that = this
-    wx.showLoading({ title: '创建中' })
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'create', name: name }
-    }).then(function (res) {
-      wx.hideLoading()
-      var g = res.result.group
-      that.setData({
-        group: g,
-        colorMap: that.buildColorMap(g),
-        showSwitchModal: false,
-        showCreateModal: false
-      })
-      that.ensureInviteCode(g)
-      that.refreshMyGroupsList()
-      that.askImportHistory()
-    }).catch(function (e) {
-      wx.hideLoading()
-      console.error(e)
-      wx.showToast({ title: (e && e.message) || '创建失败', icon: 'none' })
-    })
+  onHide: function () {
+    this._visible = false
+    this._selection = (this._selection || 0) + 1
+    this._groupsRequest = (this._groupsRequest || 0) + 1
+    this._checkinRequest = (this._checkinRequest || 0) + 1
   },
 
-  // ===== 通过 groupId 加入 =====
-  joinGroup: function (groupId) {
-    var that = this
-    wx.showLoading({ title: '加入中' })
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'join', groupId: groupId }
-    }).then(function (res) {
-      wx.hideLoading()
-      var g = res.result.group
-      that.setData({ group: g, colorMap: that.buildColorMap(g) })
-      that.ensureInviteCode(g)
-      that.refreshMyGroupsList()
-      that.loadGroupCheckins()
-      wx.showToast({ title: res.result.already ? '已在小组中' : '加入成功', icon: 'success' })
-      if (!res.result.already) that.askImportHistory()
-    }).catch(function (e) {
-      wx.hideLoading()
-      console.error(e)
-      wx.showToast({ title: (e && e.message) || '加入失败', icon: 'none' })
-      that.loadMyGroup()
-    })
+  runAction: async function (work, title) {
+    if (this._mutating) return
+    this._mutating = true
+    wx.showLoading({ title: title || '处理中', mask: true })
+    try { await work() }
+    catch (err) { api.showError(err, title ? title + '失败，请重试' : '操作失败，请重试') }
+    finally { this._mutating = false; wx.hideLoading() }
   },
 
-  onInviteCodeInput: function (e) {
-    this.setData({ inviteCodeInput: e.detail.value })
-  },
-
-  // ===== 通过邀请码加入 =====
-  joinByCode: function () {
-    var code = (this.data.inviteCodeInput || '').trim()
-    if (!/^\d{6}$/.test(code)) {
-      wx.showToast({ title: '请输入6位数字邀请码', icon: 'none' })
+  applyGroup: function (group, openid) {
+    this._selection = (this._selection || 0) + 1
+    this._checkinRequest = (this._checkinRequest || 0) + 1
+    if (!group) {
+      this.setData({ group: {}, colorMap: {}, groupCheckins: {}, calendar: [], kingOpenid: '', kingName: '',
+        myOpenid: openid || '', myAvatar: '', myNickname: '', myColor: '#00C853',
+        showProfileModal: false, showRenameModal: false, showInviteModal: false, showMemberModal: false })
+      if (this._visible !== false) wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#0E5B3C' })
       return
     }
-    var that = this
-    wx.showLoading({ title: '加入中' })
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'joinByCode', code: code }
-    }).then(function (res) {
-      wx.hideLoading()
-      var g = res.result.group
-      that.setData({
-        group: g,
-        colorMap: that.buildColorMap(g),
-        inviteCodeInput: '',
-        showSwitchModal: false
-      })
-      that.ensureInviteCode(g)
-      that.refreshMyGroupsList()
-      that.loadGroupCheckins()
-      wx.showToast({ title: res.result.already ? '已在小组中' : '加入成功', icon: 'success' })
-      if (!res.result.already) that.askImportHistory()
-    }).catch(function (e) {
-      wx.hideLoading()
-      console.error(e)
-      wx.showToast({ title: (e && e.message) || '加入失败', icon: 'none' })
+    var members = group.members.slice().sort(function (a, b) {
+      if (a.openid === openid) return -1
+      if (b.openid === openid) return 1
+      return 0
     })
+    var me = members.find(function (m) { return m.openid === openid }) || {}
+    var colors = {}
+    members.forEach(function (m) { colors[m.openid] = m.color })
+    this.setData({
+      group: Object.assign({}, group, { members: members }), myOpenid: openid,
+      myAvatar: me.avatar || '', myNickname: me.nickname || '', myColor: me.color || '#00C853',
+      colorMap: colors, groupCheckins: {}, kingOpenid: '', kingName: ''
+    })
+    if (this._visible !== false) wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: this.data.myColor })
+    this.renderCalendar()
+    this.ensureInviteCode(group)
+    this.loadAvatars(group)
   },
 
-  askImportHistory: function () {
+  loadMyGroup: async function (preferredId) {
+    var request = this._groupsRequest = (this._groupsRequest || 0) + 1
+    var selection = this._selection || 0
+    var id = preferredId || this.data.group._id || wx.getStorageSync('activeGroupId')
+    try {
+      var result = await api.call('myGroups')
+      if (request !== this._groupsRequest || selection !== (this._selection || 0)) return
+      var groups = result.groups || []
+      var group = groups.find(function (g) { return g._id === id }) || groups[0]
+      this.setData({ myGroupsList: groups })
+      this.applyGroup(group, result.openid)
+      if (group) {
+        wx.setStorageSync('activeGroupId', group._id)
+        await this.loadGroupCheckins()
+      } else wx.removeStorageSync('activeGroupId')
+    } catch (err) { api.showError(err, '加载小组失败，请重新进入页面重试') }
+  },
+
+  refreshMyGroupsList: async function () {
+    var request = this._listRequest = (this._listRequest || 0) + 1
+    try {
+      var result = await api.call('myGroups')
+      if (request === this._listRequest) this.setData({ myGroupsList: result.groups || [] })
+    } catch (err) { api.showError(err, '加载小组列表失败') }
+  },
+
+  ensureInviteCode: async function (group) {
+    if (group.inviteCode) return
+    var selection = this._selection
+    try {
+      var result = await api.call('ensureInviteCode', { groupId: group._id })
+      if (selection === this._selection && this.data.group._id === group._id) this.setData({ 'group.inviteCode': result.inviteCode })
+    } catch (err) { api.showError(err, '邀请码加载失败，请重试') }
+  },
+
+  loadAvatars: async function (group) {
+    if (!group.members.some(function (m) { return m.avatar && m.avatar.indexOf('cloud://') === 0 })) return
+    var selection = this._selection
+    try {
+      var result = await api.call('getGroupAvatars', { groupId: group._id })
+      if (selection !== this._selection || this.data.group._id !== group._id) return
+      var members = this.data.group.members.map(function (m) {
+        return Object.assign({}, m, { avatar: result.urlMap[m.avatar] || m.avatar })
+      })
+      this.setData({ 'group.members': members, myAvatar: result.urlMap[this.data.myAvatar] || this.data.myAvatar })
+    } catch (err) { api.showError(err, '头像加载失败，请重新进入页面重试') }
+  },
+
+  openCreateModal: function () { this.setData({ showSwitchModal: false, showCreateModal: true, newGroupName: '' }) },
+  closeCreateModal: function () { this.setData({ showCreateModal: false }) },
+  onGroupNameInput: function (e) { this.setData({ newGroupName: e.detail.value }) },
+  confirmCreate: function () {
+    var that = this
+    return this.runAction(async function () {
+      var result = await api.call('create', { name: (that.data.newGroupName || '').trim() || '我的健身小组' })
+      that.setData({ showCreateModal: false, showSwitchModal: false })
+      that.applyGroup(result.group, result.openid)
+      wx.setStorageSync('activeGroupId', result.groupId)
+      await that.refreshMyGroupsList()
+      await that.loadGroupCheckins()
+      that.askImportHistory(result.groupId)
+    }, '创建')
+  },
+
+  acceptJoin: async function (action, data) {
+    var that = this
+    return this.runAction(async function () {
+      var result = await api.call(action, data)
+      that.setData({ showSwitchModal: false, inviteCodeInput: '' })
+      that.applyGroup(result.group, result.openid)
+      wx.setStorageSync('activeGroupId', result.groupId)
+      await that.refreshMyGroupsList()
+      await that.loadGroupCheckins()
+      wx.showToast({ title: result.already ? '已在小组中' : '加入成功', icon: 'success' })
+      if (!result.already) that.askImportHistory(result.groupId)
+    }, '加入')
+  },
+  joinGroup: function (id) { return this.acceptJoin('join', { groupId: id }) },
+  onInviteCodeInput: function (e) { this.setData({ inviteCodeInput: e.detail.value }) },
+  joinByCode: function () {
+    var code = (this.data.inviteCodeInput || '').trim()
+    if (!/^\d{6}$/.test(code)) { wx.showToast({ title: '请输入6位数字邀请码', icon: 'none' }); return }
+    return this.acceptJoin('joinByCode', { code: code })
+  },
+
+  askImportHistory: function (groupId) {
     var that = this
     wx.showModal({
-      title: '导入历史打卡',
-      content: '是否把你在「打卡」页的所有历史记录同步到小组？',
-      confirmText: '同步',
-      cancelText: '不同步',
+      title: '导入历史打卡', content: '是否将入组前的个人打卡也展示在这个小组中？', confirmText: '同步', cancelText: '不同步',
       success: function (res) {
-        if (res.confirm) that.importMyHistory()
-        else that.loadGroupCheckins()
-      }
-    })
-  },
-
-  importMyHistory: function () {
-    var that = this
-    wx.showLoading({ title: '同步中' })
-    db.collection('checkins').field({ date: true }).limit(1000).get()
-      .then(function (res) {
-        var dates = res.data.map(function (x) { return x.date })
-        return wx.cloud.callFunction({
-          name: 'group',
-          data: { action: 'importHistory', groupId: that.data.group._id, dates: dates }
-        })
-      })
-      .then(function () {
-        wx.hideLoading()
-        wx.showToast({ title: '已同步', icon: 'success' })
-        that.loadGroupCheckins()
-      })
-      .catch(function (e) {
-        wx.hideLoading()
-        console.error(e)
-        wx.showToast({ title: '同步失败', icon: 'none' })
-        that.loadGroupCheckins()
-      })
-  },
-
-  // ===== 加载我加入的所有小组，默认显示第一个 =====
-  loadMyGroup: function () {
-    var that = this
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'myGroups' }
-    }).then(function (res) {
-      var groups = res.result.groups || []
-      if (groups.length > 0) {
-        var g = groups[0]
-        that.setData({
-          group: g,
-          myGroupsList: groups,
-          colorMap: that.buildColorMap(g)
-        })
-        that.fillMyProfile(g)
-        that.ensureInviteCode(g)
-        that.loadGroupCheckins()
-      } else {
-        that.setData({ group: {}, myGroupsList: [] })
-      }
-    }).catch(function (e) { console.error(e) })
-  },
-
-  refreshMyGroupsList: function () {
-    var that = this
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'myGroups' }
-    }).then(function (res) {
-      that.setData({ myGroupsList: res.result.groups || [] })
-    }).catch(function (e) { console.error(e) })
-  },
-
-  ensureInviteCode: function (g) {
-    if (g.inviteCode) return
-    var that = this
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'ensureInviteCode', groupId: g._id }
-    }).then(function (res) {
-      that.setData({ 'group.inviteCode': res.inviteCode })
-    }).catch(function (e) { console.error(e) })
-  },
-
-  fillMyProfile: function (g) {
-    var that = this
-    wx.cloud.callFunction({ name: 'group', data: { action: 'whoami' } })
-      .then(function (res) {
-        var me = (g.members || []).find(function (m) { return m.openid === res.result.openid })
-        if (me) {
-          wx.setStorageSync('openid', res.result.openid)
-          // 成员排序：自己排第一，其余按加入先后
-          var sortedMembers = (g.members || []).slice().sort(function (a, b) {
-            if (a.openid === res.result.openid) return -1
-            if (b.openid === res.result.openid) return 1
-            return 0
-          })
-          var newGroup = Object.assign({}, g, { members: sortedMembers })
-          that.setData({
-            group: newGroup,
-            myOpenid: res.result.openid,
-            myAvatar: me.avatar || '',
-            myNickname: me.nickname || '',
-            myColor: me.color || '#1E9E66'
-          })
-          wx.setNavigationBarColor({
-            frontColor: '#ffffff',
-            backgroundColor: me.color || '#1E9E66'
-          })
+        if (res.confirm) {
+          // The create/join action has finished before the user can confirm this modal.
+          that.importMyHistory(groupId)
         }
-      })
+      }
+    })
   },
-
-  buildColorMap: function (g) {
-    var map = {}
-    ;(g.members || []).forEach(function (m) { map[m.openid] = m.color })
-    return map
-  },
-
-  loadGroupCheckins: function () {
+  importMyHistory: function (groupId) {
     var that = this
-    if (!this.data.group._id) return
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'listCheckins', groupId: this.data.group._id, year: this.data.year, month: this.data.month }
-    }).then(function (res) {
-      var checkins = res.result.checkins || {}
-      that.setData({ groupCheckins: checkins })
-      that.renderCalendar()
-      that.calcKing(checkins)
-    }).catch(function (e) { console.error(e) })
+    return this.runAction(async function () {
+      await api.call('importHistory', { groupId: groupId })
+      if (that.data.group._id === groupId) await that.loadGroupCheckins()
+      wx.showToast({ title: '已同步', icon: 'success' })
+    }, '同步')
   },
 
-  calcKing: function (checkins) {
-    var prefix = this.data.year + '-' + pad(this.data.month)
-    var counts = {}
-    Object.keys(checkins).forEach(function (date) {
-      if (date.indexOf(prefix) !== 0) return
-      checkins[date].forEach(function (openid) {
-        counts[openid] = (counts[openid] || 0) + 1
-      })
-    })
-    var king = ''
-    var max = 0
-    Object.keys(counts).forEach(function (o) {
-      if (counts[o] > max) { max = counts[o]; king = o }
-    })
-    var kingName = ''
-    if (king) {
-      var m = (this.data.group.members || []).find(function (x) { return x.openid === king })
-      kingName = (m && m.nickname) ? m.nickname : '健身王'
+  loadGroupCheckins: async function () {
+    var groupId = this.data.group._id
+    if (!groupId) return
+    var year = this.data.year, month = this.data.month
+    var request = this._checkinRequest = (this._checkinRequest || 0) + 1
+    this.setData({ groupCheckins: {}, kingOpenid: '', kingName: '' })
+    this.renderCalendar()
+    try {
+      var result = await api.call('listCheckins', { groupId: groupId, year: year, month: month })
+      if (request !== this._checkinRequest || this.data.group._id !== groupId || this.data.year !== year || this.data.month !== month) return
+      this.setData({ groupCheckins: result.checkins || {} })
+      this.renderCalendar()
+      this.calcKing()
+    } catch (err) {
+      if (request !== this._checkinRequest) return
+      api.showError(err, '小组打卡加载失败，请重试')
+      if (/不是该小组成员|已解散/.test(err.message || err.errMsg || '')) await this.loadMyGroup()
     }
-    this.setData({ kingOpenid: king, kingName: kingName })
   },
 
+  calcKing: function () {
+    var counts = {}, members = this.data.group.members || []
+    var prefix = this.data.year + '-' + pad(this.data.month)
+    Object.keys(this.data.groupCheckins).forEach(function (date) {
+      if (date.indexOf(prefix) !== 0) return
+      Array.from(new Set(this.data.groupCheckins[date])).forEach(function (id) { counts[id] = (counts[id] || 0) + 1 })
+    }, this)
+    var sorted = members.slice().sort(function (a, b) { return (counts[b.openid] || 0) - (counts[a.openid] || 0) || a.openid.localeCompare(b.openid) })
+    var king = sorted[0] && counts[sorted[0].openid] ? sorted[0] : null
+    this.setData({ kingOpenid: king ? king.openid : '', kingName: king ? king.nickname || '健身王' : '' })
+  },
   renderCalendar: function () {
     var d = this.data
-    var firstDay = new Date(d.year, d.month - 1, 1)
-    var lead = (firstDay.getDay() + 6) % 7
-    var days = new Date(d.year, d.month, 0).getDate()
-    var cal = []
-    for (var i = 0; i < lead; i++) cal.push({ isEmpty: true, day: '', date: '', cellStyle: 'background:transparent;' })
-    for (var dd = 1; dd <= days; dd++) {
-      var date = d.year + '-' + pad(d.month) + '-' + pad(dd)
-      var onList = d.groupCheckins[date] || []
-      cal.push({
-        isEmpty: false, day: dd, date: date,
-        isToday: date === d.today,
-        cellStyle: buildCellStyle(onList, d.colorMap)
-      })
-    }
-    var remain = (7 - (lead + days) % 7) % 7
-    for (var j = 0; j < remain; j++) cal.push({ isEmpty: true, day: '', date: '', cellStyle: 'background:transparent;' })
-    this.setData({ calendar: cal })
+    this.setData({ calendar: monthCells(d.year, d.month).map(function (cell) {
+      return Object.assign({}, cell, { isToday: cell.date === d.today,
+        cellStyle: cell.isEmpty ? 'background:transparent;' : buildCellStyle(d.groupCheckins[cell.date] || [], d.colorMap) })
+    }) })
   },
-
-  prevMonth: function () {
-    var y = this.data.year, m = this.data.month
-    m--; if (m < 1) { m = 12; y-- }
-    this.setData({ year: y, month: m })
-    this.loadGroupCheckins()
+  changeMonth: function (offset) {
+    var next = shiftMonth(this.data.year, this.data.month, offset)
+    if (next.year < 1900 || next.year > 2200) return
+    this.setData(next)
+    return this.loadGroupCheckins()
   },
+  prevMonth: function () { return this.changeMonth(-1) },
+  nextMonth: function () { return this.changeMonth(1) },
 
-  nextMonth: function () {
-    var y = this.data.year, m = this.data.month
-    m++; if (m > 12) { m = 1; y++ }
-    this.setData({ year: y, month: m })
-    this.loadGroupCheckins()
-  },
-
-  // ===== 弹窗控制 =====
-  openProfileModal: function () { this.setData({ showProfileModal: true }) },
   closeProfileModal: function () { this.setData({ showProfileModal: false }) },
-
-  // 点头像：自己→改资料，别人→看信息
   onMemberTap: function (e) {
-    var openid = e.currentTarget.dataset.openid
     var member = e.currentTarget.dataset.member
-    if (openid === this.data.myOpenid) {
-      this.setData({ showProfileModal: true })
-    } else {
-      this.setData({ showMemberModal: true, viewingMember: member || {} })
-    }
+    if (e.currentTarget.dataset.openid === this.data.myOpenid) this.setData({ showProfileModal: true })
+    else this.setData({ showMemberModal: true, viewingMember: member || {} })
   },
   closeMemberModal: function () { this.setData({ showMemberModal: false }) },
-
-  openSwitchModal: function () {
-    this.refreshMyGroupsList()
-    this.setData({ showSwitchModal: true })
-  },
+  openSwitchModal: function () { this.refreshMyGroupsList(); this.setData({ showSwitchModal: true }) },
   closeSwitchModal: function () { this.setData({ showSwitchModal: false }) },
-
   openInviteModal: function () { this.setData({ showInviteModal: true }) },
   closeInviteModal: function () { this.setData({ showInviteModal: false }) },
-
-  // 切换到其他小组
   switchGroup: function (e) {
-    var groupId = e.currentTarget.dataset.id
-    var g = this.data.myGroupsList.find(function (x) { return x._id === groupId })
-    if (!g) return
-    this.setData({
-      group: g,
-      colorMap: this.buildColorMap(g),
-      showSwitchModal: false
-    })
-    this.fillMyProfile(g)
-    this.ensureInviteCode(g)
-    this.loadGroupCheckins()
+    if (this._mutating) return
+    var id = e.currentTarget.dataset.id
+    var group = this.data.myGroupsList.find(function (g) { return g._id === id })
+    if (!group) return
+    this.setData({ showSwitchModal: false, showProfileModal: false, showRenameModal: false })
+    this.applyGroup(group, this.data.myOpenid)
+    wx.setStorageSync('activeGroupId', id)
+    // Re-fetch members/profile instead of retaining a stale list snapshot.
+    return this.loadMyGroup(id)
   },
-
-  // 退出指定小组（列表右边删除按钮）
   deleteGroup: function (e) {
-    var groupId = e.currentTarget.dataset.id
-    var g = this.data.myGroupsList.find(function (x) { return x._id === groupId })
-    if (!g) return
-    this.doLeaveGroup(g)
+    var id = e.currentTarget.dataset.id
+    var group = this.data.myGroupsList.find(function (g) { return g._id === id })
+    if (group) this.doLeaveGroup(group)
   },
-
-  // 退出当前小组
-  leaveCurrentGroup: function () {
-    if (!this.data.group._id) return
-    this.doLeaveGroup(this.data.group)
-  },
-
-  doLeaveGroup: function (g) {
-    var that = this
-    var isCreator = g.creator === wx.getStorageSync('openid')
-    var content = isCreator
-      ? '你是「' + g.name + '」的创建者，退出后小组将被解散，所有成员的打卡记录都会被清空。确定退出吗？'
-      : '确定要退出「' + g.name + '」吗？你的打卡记录会从该小组移除。'
+  doLeaveGroup: function (group) {
+    var that = this, isCreator = group.creator === this.data.myOpenid
     wx.showModal({
       title: isCreator ? '解散小组' : '退出小组',
-      content: content,
-      confirmText: isCreator ? '解散' : '退出',
-      confirmColor: '#E84545',
+      content: isCreator ? '解散「' + group.name + '」后，小组及所有成员在本组的记录将被清除，个人打卡保留。确定解散吗？' : '确定退出「' + group.name + '」吗？个人打卡保留。',
+      confirmText: isCreator ? '解散' : '退出', confirmColor: '#E84545',
       success: function (res) {
         if (!res.confirm) return
-        wx.showLoading({ title: '处理中' })
-        wx.cloud.callFunction({
-          name: 'group',
-          data: { action: 'leaveGroup', groupId: g._id }
-        }).then(function () {
-          wx.hideLoading()
-          wx.showToast({ title: isCreator ? '已解散' : '已退出', icon: 'success' })
-          // 如果退出的是当前小组，切到第一个；否则只刷新列表
-          if (g._id === that.data.group._id) {
-            that.setData({ showSwitchModal: false })
-            that.loadMyGroup()
-          } else {
-            that.refreshMyGroupsList()
-          }
-        }).catch(function (e) {
-          wx.hideLoading()
-          console.error(e)
-          wx.showToast({ title: '操作失败', icon: 'none' })
+        that.runAction(async function () {
+          var result = await api.call('leaveGroup', { groupId: group._id })
+          that.setData({ showSwitchModal: false })
+          await that.loadMyGroup()
+          wx.showToast({ title: result.deleted ? '已解散' : '已退出', icon: 'success' })
         })
       }
     })
   },
 
-  // ===== 头像昵称 =====
-  onChooseAvatar: function (e) {
-    var avatarUrl = e.detail.avatarUrl
-    var that = this
-    wx.showLoading({ title: '上传中' })
-    wx.cloud.uploadFile({
-      cloudPath: 'avatars/' + Date.now() + '.png',
-      filePath: avatarUrl
-    }).then(function (upRes) {
-      return wx.cloud.callFunction({
-        name: 'group',
-        data: { action: 'updateMember', groupId: that.data.group._id, field: 'avatar', value: upRes.fileID }
-      })
-    }).then(function () {
-      wx.hideLoading()
-      wx.showToast({ title: '头像已更新', icon: 'success' })
-      that.loadMyGroup()
-    }).catch(function (err) {
-      wx.hideLoading()
-      console.error(err)
-      wx.showToast({ title: '头像更新失败', icon: 'none' })
-    })
-  },
-
-  onNicknameInput: function (e) {
-    var nickname = (e.detail.value || '').trim()
-    if (!nickname) return
-    var that = this
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'updateMember', groupId: this.data.group._id, field: 'nickname', value: nickname }
-    }).then(function () {
+  updateProfile: function (field, value) {
+    var that = this, groupId = this.data.group._id
+    return this.runAction(async function () {
+      await api.call('updateMember', { groupId: groupId, field: field, value: value })
+      await that.loadMyGroup(groupId)
       wx.showToast({ title: '已保存', icon: 'success' })
-      that.loadMyGroup()
-    })
+    }, '保存')
   },
-
-  // 选择成员颜色
+  onChooseAvatar: function (e) {
+    var that = this, groupId = this.data.group._id
+    return this.runAction(async function () {
+      var result = await wx.cloud.uploadFile({
+        cloudPath: 'avatars/' + that.data.myOpenid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.png',
+        filePath: e.detail.avatarUrl
+      })
+      // Do not delete the upload on ambiguous network failures: the server may have saved it.
+      await api.call('updateMember', { groupId: groupId, field: 'avatar', value: result.fileID })
+      await that.loadMyGroup(groupId)
+      wx.showToast({ title: '头像已更新', icon: 'success' })
+    }, '上传')
+  },
+  onNicknameInput: function (e) {
+    var name = (e.detail.value || '').trim()
+    if (name && name !== this.data.myNickname) return this.updateProfile('nickname', name)
+  },
   chooseColor: function (e) {
     var color = e.currentTarget.dataset.color
-    var that = this
-    // 如果点的就是当前颜色，不重复请求
-    if (color === this.data.myColor) return
-    wx.showLoading({ title: '保存中' })
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'updateMember', groupId: this.data.group._id, field: 'color', value: color }
-    }).then(function () {
-      wx.hideLoading()
-      wx.showToast({ title: '颜色已更新', icon: 'success' })
-      that.setData({ myColor: color })
-      wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: color })
-      that.loadMyGroup()
-    }).catch(function (err) {
-      wx.hideLoading()
-      var msg = (err && err.message) || (err && err.errMsg) || '操作失败'
-      // 提取真正的错误原因（云函数抛出的中文 error）
-      var m = msg.match(/这个颜色已被其他成员使用/)
-      if (m) msg = m[0]
-      else if (msg.indexOf('cloud.callFunction:fail') >= 0) msg = '颜色被占用了，换一个吧'
-      wx.showToast({ title: msg, icon: 'none' })
-    })
+    if (color !== this.data.myColor) return this.updateProfile('color', color)
   },
-
-  // 修改小组名
-  openGroupNameModal: function () {
-    this.setData({ groupNameInput: this.data.group.name || '', showRenameModal: true })
-  },
-  closeRenameModal: function () {
-    this.setData({ showRenameModal: false })
-  },
-  onGroupNameEditInput: function (e) {
-    this.setData({ groupNameInput: e.detail.value })
-  },
+  openGroupNameModal: function () { this.setData({ showRenameModal: true, groupNameInput: this.data.group.name || '' }) },
+  closeRenameModal: function () { this.setData({ showRenameModal: false }) },
+  onGroupNameEditInput: function (e) { this.setData({ groupNameInput: e.detail.value }) },
   confirmGroupName: function () {
-    var name = (this.data.groupNameInput || '').trim()
-    if (!name) return
-    var that = this
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'updateGroupName', groupId: this.data.group._id, name: name }
-    }).then(function () {
-      wx.showToast({ title: '已保存', icon: 'success' })
+    var that = this, groupId = this.data.group._id, name = (this.data.groupNameInput || '').trim()
+    if (!name) { wx.showToast({ title: '请输入小组名', icon: 'none' }); return }
+    return this.runAction(async function () {
+      await api.call('updateGroupName', { groupId: groupId, name: name })
       that.setData({ showRenameModal: false })
-      that.loadMyGroup()
-    }).catch(function (e) {
-      wx.showToast({ title: '保存失败', icon: 'none' })
-    })
+      await that.loadMyGroup(groupId)
+      wx.showToast({ title: '已保存', icon: 'success' })
+    }, '保存')
   },
-
   onShareAppMessage: function () {
-    var gid = this.data.group._id || ''
-    return {
-      title: '来和我一起健身打卡！',
-      path: '/pages/group/group?groupId=' + gid
-    }
+    return { title: '来和我一起健身打卡！', path: '/pages/group/group?groupId=' + encodeURIComponent(this.data.group._id || '') }
   }
 })

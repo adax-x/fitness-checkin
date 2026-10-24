@@ -1,4 +1,5 @@
-const db = wx.cloud.database()
+const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
+const api = require('../../utils/api')
 const DEFAULT_PARTS = ['肩背', '臀腿', '有氧', '胸', '背', '肩', '手臂', '腿', '核心']
 
 const THEMES = {
@@ -10,17 +11,16 @@ const THEMES = {
 }
 const THEME_KEYS = Object.keys(THEMES)
 
-function pad(n) { return n < 10 ? '0' + n : '' + n }
-function fmt(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) }
 function getCustomParts() {
   var saved = wx.getStorageSync('customParts')
-  if (Array.isArray(saved) && saved.length) return saved
+  if (Array.isArray(saved)) return saved.filter(function (name, index) { return typeof name === 'string' && name.trim() && name.length <= 10 && saved.indexOf(name) === index })
   return DEFAULT_PARTS.slice()
 }
 
 Page({
   data: {
-    year: 2026, month: 9, today: '',
+    year: 0, month: 0, today: '',
+    loading: false,
     checkins: {},
     selectedParts: [],
     partsList: [],
@@ -42,83 +42,88 @@ Page({
   onLoad: function () {
     var now = new Date()
     var savedTheme = wx.getStorageSync('themeKey') || 'green'
+    if (THEME_KEYS.indexOf(savedTheme) < 0) savedTheme = 'green'
     var parts = getCustomParts()
     this.setData({
       year: now.getFullYear(),
       month: now.getMonth() + 1,
       today: fmt(now),
-      themeKey: THEMES[savedTheme] ? savedTheme : 'green',
-      theme: THEMES[THEMES[savedTheme] ? savedTheme : 'green'],
+      themeKey: savedTheme,
+      theme: THEMES[savedTheme],
       partsList: parts.map(function (n) { return { name: n, selected: false } })
     })
     wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: this.data.theme.deep })
-    this.loadCheckins()
+    this._pending = new Set()
+    this.refreshViews()
   },
 
   onShow: function () {
     var saved = wx.getStorageSync('themeKey') || 'green'
-    if (this.data.themeKey !== saved && THEMES[saved]) {
-      this.setData({ themeKey: saved, theme: THEMES[saved] })
-      wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES[saved].deep })
-    }
+    if (THEME_KEYS.indexOf(saved) < 0) saved = 'green'
+    this.setData({ today: fmt(new Date()), themeKey: saved, theme: THEMES[saved] })
+    wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES[saved].deep })
+    this.refreshViews()
+    this.loadCheckins()
   },
 
-  loadCheckins: function () {
-    var that = this
-    wx.showLoading({ title: '加载中' })
-    db.collection('checkins').field({ date: true, parts: true }).limit(1000).get()
-      .then(function (res) {
-        var map = {}
-        res.data.forEach(function (item) { map[item.date] = item.parts || [] })
-        that.setData({ checkins: map })
-        that.renderCalendar()
-        that.renderYearGrid()
-        that.calcStats()
-      })
-      .catch(function (err) {
-        console.error(err)
-        wx.showToast({ title: '加载失败', icon: 'none' })
-      })
-      .finally(function () { wx.hideLoading() })
+  onHide: function () {
+    this._loadRequest = (this._loadRequest || 0) + 1
+    this.setData({ loading: false })
+  },
+
+  refreshViews: function () {
+    this.renderCalendar()
+    this.renderYearGrid()
+    this.calcStats()
+  },
+
+  loadCheckins: async function () {
+    if (this._resetting || (this._pending && this._pending.size)) return
+    var request = this._loadRequest = (this._loadRequest || 0) + 1
+    this.setData({ loading: true })
+    this._loaded = false
+    try {
+      var map = {}, records = {}, after = '', revision
+      do {
+        var res = await api.call('listPersonal', { after: after })
+        if (after && revision !== res.revision) throw new Error('记录已在其他设备更新，请刷新后重试')
+        revision = res.revision
+        res.checkins.forEach(function (item) {
+          var previous = records[item.date]
+          if (!previous || (item.priority || 0) > (previous.priority || 0) ||
+              ((item.priority || 0) === (previous.priority || 0) && (item.stamp || 0) >= (previous.stamp || 0))) records[item.date] = item
+        })
+        after = res.next
+      } while (after)
+      if (request !== this._loadRequest) return
+      Object.keys(records).forEach(function (date) { if (records[date].checked !== false) map[date] = records[date].parts })
+      this.setData({ checkins: map })
+      this._loaded = true
+      this.refreshViews()
+    } catch (err) {
+      if (request === this._loadRequest) api.showError(err, '加载失败，请重新进入页面重试')
+    } finally {
+      if (request === this._loadRequest) this.setData({ loading: false })
+    }
   },
 
   renderCalendar: function () {
     var d = this.data
-    var firstDay = new Date(d.year, d.month - 1, 1)
-    var lead = (firstDay.getDay() + 6) % 7
-    var days = new Date(d.year, d.month, 0).getDate()
-    var cal = []
-    for (var i = 0; i < lead; i++) cal.push({ isEmpty: true, day: '', date: '' })
-    for (var dd = 1; dd <= days; dd++) {
-      var date = d.year + '-' + pad(d.month) + '-' + pad(dd)
-      cal.push({
-        isEmpty: false, day: dd, date: date,
-        isFuture: date > d.today,
-        isToday: date === d.today,
-        isChecked: !!d.checkins[date],
-        parts: d.checkins[date] || []
+    this.setData({ calendar: monthCells(d.year, d.month).map(function (cell) {
+      return Object.assign({}, cell, {
+        isFuture: cell.date > d.today, isToday: cell.date === d.today,
+        isChecked: !!d.checkins[cell.date], parts: d.checkins[cell.date] || []
       })
-    }
-    var remain = (7 - (lead + days) % 7) % 7
-    for (var j = 0; j < remain; j++) cal.push({ isEmpty: true, day: '', date: '' })
-    this.setData({ calendar: cal })
+    }) })
   },
 
   // 年视图：12个月份迷你网格
   renderYearGrid: function () {
-    var d = this.data
-    var grid = []
-    for (var m = 1; m <= 12; m++) {
-      var firstDay = new Date(d.year, m - 1, 1)
-      var lead = (firstDay.getDay() + 6) % 7
-      var days = new Date(d.year, m, 0).getDate()
-      var cells = []
-      for (var i = 0; i < lead; i++) cells.push({ isEmpty: true })
-      for (var dd = 1; dd <= days; dd++) {
-        var date = d.year + '-' + pad(m) + '-' + pad(dd)
-        cells.push({ day: dd, isChecked: !!d.checkins[date], isToday: date === d.today })
-      }
-      grid.push({ month: m, cells: cells, isCurrent: m === d.month })
+    var d = this.data, grid = []
+    for (var month = 1; month <= 12; month++) {
+      grid.push({ month: month, isCurrent: month === d.month, cells: monthCells(d.year, month).map(function (cell) {
+        return Object.assign({}, cell, { isChecked: !!d.checkins[cell.date], isToday: cell.date === d.today })
+      }) })
     }
     this.setData({ yearGrid: grid })
   },
@@ -166,73 +171,48 @@ Page({
     this.setData({ partsList: partsList, selectedParts: selectedParts })
   },
 
-  syncToGroup: function (date, checked) {
-    wx.cloud.callFunction({
-      name: 'group',
-      data: { action: 'syncCheckin', date: date, checked: checked }
-    }).catch(function (e) { console.warn('同步小组失败', e) })
-  },
-
-  toggleDay: function (e) {
+  toggleDay: async function (e) {
     var date = e.currentTarget.dataset.date
     if (!date) return
-    if (date > this.data.today) {
-      wx.showToast({ title: '不能打卡未来日期', icon: 'none' })
-      return
+    var today = fmt(new Date())
+    if (today !== this.data.today) { this.setData({ today: today }); this.refreshViews() }
+    if (date > today) { wx.showToast({ title: '不能打卡未来日期', icon: 'none' }); return }
+    if (!this._loaded || this.data.loading || this._resetting) {
+      wx.showToast({ title: '请等待记录加载完成', icon: 'none' }); return
     }
-    var that = this
-    var checkins = {}
-    Object.keys(this.data.checkins).forEach(function (k) { checkins[k] = that.data.checkins[k] })
-    if (checkins[date]) {
-      db.collection('checkins').where({ date: date }).remove()
-        .then(function () {
-          delete checkins[date]
-          that.setData({ checkins: checkins })
-          that.renderCalendar()
-          that.renderYearGrid()
-          that.calcStats()
-          that.syncToGroup(date, false)
-          wx.showToast({ title: '已取消', icon: 'none' })
-        })
-    } else {
-      var parts = this.data.selectedParts.slice()
-      db.collection('checkins').add({ data: { date: date, parts: parts, createdAt: db.serverDate() } })
-        .then(function () {
-          checkins[date] = parts
-          that.setData({ checkins: checkins })
-          that.renderCalendar()
-          that.renderYearGrid()
-          that.calcStats()
-          that.syncToGroup(date, true)
-          wx.showToast({ title: '已打卡' + (parts.length ? ' · ' + parts.join('+') : ''), icon: 'none' })
-        })
-        .catch(function (err) {
-          console.error(err)
-          wx.showToast({ title: '打卡失败', icon: 'none' })
-        })
+    if (this._pending.has(date)) return
+    this._pending.add(date)
+    this._loadRequest = (this._loadRequest || 0) + 1
+    var checked = !this.data.checkins[date]
+    try {
+      var result = await api.call('setCheckin', { date: date, checked: checked, parts: checked ? this.data.selectedParts.slice() : [] })
+      var checkins = Object.assign({}, this.data.checkins)
+      if (result.checked) checkins[date] = result.parts
+      else delete checkins[date]
+      this.setData({ checkins: checkins })
+      this.refreshViews()
+      wx.showToast({ title: result.checked ? '已打卡' : '已取消', icon: 'none' })
+    } catch (err) {
+      api.showError(err, checked ? '打卡失败，请重试' : '取消失败，请重试')
+      this._loaded = false
+    } finally {
+      this._pending.delete(date)
+      if (!this._pending.size && !this._loaded) await this.loadCheckins()
     }
   },
 
-  prevMonth: function () {
-    var y = this.data.year, m = this.data.month
-    m--; if (m < 1) { m = 12; y-- }
-    this.setData({ year: y, month: m }, function () {
-      this.renderCalendar()
-      this.renderYearGrid()
-    }.bind(this))
+  changeMonth: function (offset) {
+    var next = shiftMonth(this.data.year, this.data.month, offset)
+    if (next.year < 1900 || next.year > 2200) return
+    this.setData(next)
+    this.refreshViews()
   },
-  nextMonth: function () {
-    var y = this.data.year, m = this.data.month
-    m++; if (m > 12) { m = 1; y++ }
-    this.setData({ year: y, month: m }, function () {
-      this.renderCalendar()
-      this.renderYearGrid()
-    }.bind(this))
-  },
+  prevMonth: function () { this.changeMonth(-1) },
+  nextMonth: function () { this.changeMonth(1) },
 
   switchTheme: function (e) {
     var key = e.currentTarget.dataset.key
-    if (!THEMES[key]) return
+    if (THEME_KEYS.indexOf(key) < 0) return
     wx.setStorageSync('themeKey', key)
     this.setData({ themeKey: key, theme: THEMES[key] })
     wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES[key].deep })
@@ -243,12 +223,13 @@ Page({
     var checkins = this.data.checkins
     var prefix = this.data.year + '-' + pad(this.data.month)
     var allParts = this.data.partsList.map(function (p) { return p.name })
-    var counts = {}
+    var counts = Object.create(null)
     allParts.forEach(function (p) { counts[p] = 0 })
     Object.keys(checkins).forEach(function (date) {
       if (range === 'month' && date.indexOf(prefix) !== 0) return
       ;(checkins[date] || []).forEach(function (p) {
-        if (counts[p] !== undefined) counts[p]++
+        if (counts[p] === undefined) { counts[p] = 0; allParts.push(p) }
+        counts[p]++
       })
     })
     var arr = allParts.map(function (p) { return { name: p, count: counts[p] } })
@@ -306,8 +287,8 @@ Page({
   },
   confirmAddPart: function () {
     var name = (this.data.newPartName || '').trim()
-    if (!name) {
-      wx.showToast({ title: '请输入名称', icon: 'none' }); return
+    if (!name || name.length > 10) {
+      wx.showToast({ title: '请输入1至10字名称', icon: 'none' }); return
     }
     if (this.data.partsList.some(function (p) { return p.name === name })) {
       wx.showToast({ title: '已存在', icon: 'none' }); return
@@ -318,35 +299,36 @@ Page({
   },
 
   resetAll: function () {
+    if (this._resetting || this.data.loading || (this._pending && this._pending.size)) {
+      wx.showToast({ title: '请等待当前操作完成', icon: 'none' }); return
+    }
     var that = this
     wx.showModal({
       title: '确认重置',
-      content: '将清空所有打卡记录、部位自定义、主题设置，恢复默认。此操作不可撤销。',
-      confirmText: '确认重置',
-      confirmColor: '#d9534f',
-      success: function (res) {
-        if (!res.confirm) return
-        db.collection('checkins').where({}).remove().then(function () {
+      content: '将清空个人及所有小组中的本人打卡记录，并恢复默认部位和主题。其他成员的记录不受影响，此操作不可撤销。',
+      confirmText: '确认重置', confirmColor: '#d9534f',
+      success: async function (res) {
+        if (!res.confirm || that._resetting) return
+        that._resetting = true
+        that._loadRequest = (that._loadRequest || 0) + 1
+        wx.showLoading({ title: '重置中', mask: true })
+        try {
+          await api.call('resetPersonal')
           wx.removeStorageSync('customParts')
           wx.removeStorageSync('themeKey')
           that.setData({
-            checkins: {},
-            partsList: DEFAULT_PARTS.map(function (n) { return { name: n, selected: false } }),
-            selectedParts: [],
-            themeKey: 'green',
-            theme: THEMES.green,
-            partsEditable: false
+            checkins: {}, partsList: DEFAULT_PARTS.map(function (n) { return { name: n, selected: false } }),
+            selectedParts: [], themeKey: 'green', theme: THEMES.green, partsEditable: false,
+            showPartModal: false, showAddPartModal: false
           })
           wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES.green.deep })
-          that.renderCalendar()
-          that.renderYearGrid()
-          that.calcStats()
+          that._loaded = true
+          that.refreshViews()
           wx.showToast({ title: '已重置', icon: 'success' })
-        }).catch(function (e) {
-          console.error(e)
-          wx.showToast({ title: '重置失败', icon: 'none' })
-        })
+        } catch (err) { api.showError(err, '重置失败，请重新加载后确认状态') }
+        finally { that._resetting = false; wx.hideLoading(); await that.loadCheckins() }
       }
     })
   }
+
 })

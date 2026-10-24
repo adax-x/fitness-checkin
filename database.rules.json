@@ -1,0 +1,22 @@
+{
+  "checkins": {
+    "read": false,
+    "write": false
+  },
+  "groups": {
+    "read": false,
+    "write": false
+  },
+  "group_checkins": {
+    "read": false,
+    "write": false
+  },
+  "fitness_state": {
+    "read": false,
+    "write": false
+  },
+  "invite_codes": {
+    "read": false,
+    "write": false
+  }
+}

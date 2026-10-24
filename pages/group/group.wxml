@@ -3,7 +3,7 @@
   <view wx:if="{{!group._id}}" class="empty">
     <view class="empty-title">还没有加入小组</view>
     <view class="empty-desc">创建一个小组，或输入好友的6位邀请码加入</view>
-    <view class="empty-btn" bindtap="createGroup">创建我的小组</view>
+    <view class="empty-btn" bindtap="openCreateModal">创建我的小组</view>
     <view class="divider"><view class="divider-line"></view><view class="divider-text">或</view><view class="divider-line"></view></view>
     <input class="code-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
     <view class="empty-btn join" bindtap="joinByCode">加入小组</view>
@@ -48,7 +48,7 @@
       </view>
 
       <view class="calendar">
-        <block wx:for="{{calendar}}" wx:key="date">
+        <block wx:for="{{calendar}}" wx:key="key">
           <view class="g-cell {{item.isEmpty ? 'empty' : ''}} {{item.isToday ? 'today' : ''}}"
                 style="{{item.cellStyle}}"
                 data-date="{{item.date}}">
@@ -73,7 +73,7 @@
     <image wx:if="{{myAvatar}}" src="{{myAvatar}}" class="modal-avatar" mode="aspectFill"></image>
     <view wx:else class="modal-avatar modal-avatar-fallback">选头像</view>
   </button>
-  <input type="nickname" class="modal-nickname" placeholder="点此设置昵称" value="{{myNickname}}" bindblur="onNicknameInput" />
+  <input type="nickname" class="modal-nickname" placeholder="点此设置昵称" value="{{myNickname}}" bindblur="onNicknameInput" maxlength="20" />
   <view class="color-label">我的小组颜色</view>
   <view class="color-row">
     <view wx:for="{{colorPalette}}" wx:key="*this"
@@ -159,7 +159,7 @@
   <view class="viewing-name">{{viewingMember.nickname || '成员'}}</view>
   <view class="viewing-color-row">
     <view class="viewing-color-dot" style="background:{{viewingMember.color}};"></view>
-    <text style="color:{{viewingMember.color}};">我的颜色</text>
+    <text style="color:{{viewingMember.color}};">成员颜色</text>
   </view>
   <view class="modal-btn-ghost" bindtap="closeMemberModal">关闭</view>
 </view>

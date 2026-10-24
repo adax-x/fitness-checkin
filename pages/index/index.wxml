@@ -7,7 +7,7 @@
   <view class="stats">
     <view class="stat" bindtap="showPartDetail" data-range="month">
       <view class="num" style="color:{{theme.main}};">{{stats.month}}</view>
-      <view class="label">本月</view>
+      <view class="label">所选月</view>
     </view>
     <view class="stat">
       <view class="num">{{stats.week}}</view>
@@ -49,7 +49,7 @@
       </view>
 
       <view class="calendar">
-        <block wx:for="{{calendar}}" wx:key="date">
+        <block wx:for="{{calendar}}" wx:key="key">
           <view class="cell {{item.isEmpty ? 'empty' : ''}} {{item.isChecked ? 'done' : ''}} {{item.isToday ? 'today' : ''}} {{item.isFuture ? 'future' : ''}}"
                 style="{{item.isChecked ? 'background:'+theme.light+';border-color:'+theme.border+';' : ''}}"
                 data-date="{{item.date}}" bindtap="toggleDay">
@@ -73,7 +73,7 @@
               <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
             </view>
             <view class="year-days">
-              <block wx:for="{{m.cells}}" wx:for-item="c" wx:key="index">
+              <block wx:for="{{m.cells}}" wx:for-item="c" wx:key="key">
                 <view wx:if="{{c.isEmpty}}" class="year-day empty"></view>
                 <view wx:else class="year-day {{c.isChecked ? 'checked' : ''}} {{c.isToday ? 'today' : ''}}"
                       style="{{c.isChecked ? 'color:'+theme.main+';' : ''}}">{{c.day}}</view>
@@ -103,7 +103,7 @@
   </view>
 
   <view class="reset-btn" bindtap="resetAll">重置所有数据</view>
-  <view class="foot">数据保存在微信云端，同一微信账号跨设备同步</view>
+  <view class="foot">数据保存在微信云端，打卡记录同一微信账号跨设备同步；主题和部位设置保存在本机</view>
 
   <!-- 部位统计弹层 -->
   <view class="modal-mask" wx:if="{{showPartModal}}" bindtap="closePartModal"></view>
