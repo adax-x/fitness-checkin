@@ -199,5 +199,15 @@ exports.main = async (event, context) => {
     return { left: true, deleted: false, isCreator: isCreator }
   }
 
+  // 批量转头像临时 URL（云函数是管理员权限，不受存储权限限制）
+  if (action === 'getAvatars') {
+    const fileIDs = event.fileIDs || []
+    if (fileIDs.length === 0) return { urlMap: {} }
+    const res = await cloud.getTempFileURL({ fileList: fileIDs })
+    const urlMap = {}
+    res.fileList.forEach(f => { urlMap[f.fileID] = f.tempFileURL })
+    return { urlMap: urlMap }
+  }
+
   throw new Error('unknown action: ' + action)
 }

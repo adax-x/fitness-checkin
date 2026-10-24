@@ -260,52 +260,18 @@ Page({
             if (b.openid === res.result.openid) return 1
             return 0
           })
-          // 把 cloud:// 头像批量转成可访问的临时 URL
-          var cloudFileIDs = sortedMembers.filter(function (m) {
-            return m.avatar && m.avatar.indexOf('cloud://') === 0
-          }).map(function (m) { return m.avatar })
-
-          console.log('[调试] members 数组:', sortedMembers.map(function (m) {
-            return { openid: m.openid, nickname: m.nickname, avatar: m.avatar }
-          }))
-          console.log('[调试] cloudFileIDs:', cloudFileIDs)
-
-          var applyAvatars = function (members, urlMap) {
-            return members.map(function (m) {
-              if (m.avatar && urlMap[m.avatar]) {
-                return Object.assign({}, m, { avatar: urlMap[m.avatar] })
-              }
-              return m
-            })
-          }
-
-          var finish = function (urlMap) {
-            var membersWithUrl = applyAvatars(sortedMembers, urlMap || {})
-            var newGroup = Object.assign({}, g, { members: membersWithUrl })
-            that.setData({
-              group: newGroup,
-              myOpenid: res.result.openid,
-              myAvatar: (me.avatar && urlMap && urlMap[me.avatar]) || me.avatar || '',
-              myNickname: me.nickname || '',
-              myColor: me.color || '#1E9E66'
-            })
-            wx.setNavigationBarColor({
-              frontColor: '#ffffff',
-              backgroundColor: me.color || '#1E9E66'
-            })
-          }
-
-          if (cloudFileIDs.length > 0) {
-            wx.cloud.getTempFileURL({ fileList: cloudFileIDs }).then(function (urlRes) {
-              var urlMap = {}
-              urlRes.fileList.forEach(function (f) { urlMap[f.fileID] = f.tempFileURL })
-              finish(urlMap)
-            }).catch(function () {
-              finish({})
-            })
-          } else {
-            finish({})
-          }
+          var newGroup = Object.assign({}, g, { members: sortedMembers })
+          that.setData({
+            group: newGroup,
+            myOpenid: res.result.openid,
+            myAvatar: me.avatar || '',
+            myNickname: me.nickname || '',
+            myColor: me.color || '#1E9E66'
+          })
+          wx.setNavigationBarColor({
+            frontColor: '#ffffff',
+            backgroundColor: me.color || '#1E9E66'
+          })
         }
       })
   },
