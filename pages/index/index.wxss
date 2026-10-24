@@ -46,29 +46,68 @@
   font-size: 32rpx; color: #14362A;
 }
 
-.weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8rpx; margin-bottom: 8rpx; }
-.weekdays view { text-align: center; font-size: 22rpx; color: #6E8479; padding: 4rpx 0; }
-
+/* Persistent month cards: native transform interpolation supplies the shared transition. */
+.calendar-stage {
+  position: relative; width: 100%; height: 704rpx; overflow: hidden;
+  transition: height 460ms cubic-bezier(.22,.68,0,1);
+  touch-action: pan-y;
+}
+.month-card {
+  position: absolute; left: 0; top: 0; width: 100%; padding: 0; box-sizing: border-box;
+  transform-origin: 0 0; border-radius: 0;
+  transition: transform 460ms cubic-bezier(.22,.68,0,1), opacity 280ms ease,
+    padding 460ms cubic-bezier(.22,.68,0,1), border-radius 460ms ease, background-color 300ms ease;
+}
+.is-animating .month-card { will-change: transform, opacity; }
+.month-caption {
+  height: 0; line-height: 64rpx; margin-bottom: 0; overflow: hidden; opacity: 0;
+  font-size: 64rpx; font-weight: 800;
+  transition: height 460ms cubic-bezier(.22,.68,0,1), margin-bottom 460ms ease, opacity 240ms ease;
+}
+.year-mode .month-card { padding: 18rpx; border-radius: 24rpx; box-shadow: inset 0 0 0 2rpx #E5EDE8; }
+.year-mode .month-card.current { box-shadow: inset 0 0 0 4rpx #C3DACE; }
+.year-mode .month-caption { height: 64rpx; margin-bottom: 12rpx; opacity: 1; }
+.weekdays {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 8rpx; height: 32rpx; margin-bottom: 8rpx;
+  transition: height 460ms ease;
+}
+.weekdays text {
+  text-align: center; font-size: 22rpx; color: #6E8479; line-height: 32rpx;
+  transition: font-size 460ms ease, line-height 460ms ease;
+}
+.year-mode .weekdays { height: 40rpx; }
+.year-mode .weekdays text { font-size: 40rpx; line-height: 40rpx; }
 .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8rpx; }
 .cell {
-  min-height: 96rpx; border-radius: 14rpx; background: #E7EDE9;
+  height: 104rpx; box-sizing: border-box; border-radius: 14rpx; background: #E7EDE9;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 4rpx; padding: 6rpx 2rpx;
+  transition: height 460ms cubic-bezier(.22,.68,0,1), background-color 300ms ease, border-radius 460ms ease;
 }
-.cell.empty { background: transparent; }
+.cell.empty { background: transparent !important; }
 .cell.done { border: 1rpx solid; }
 .cell.today { border: 4rpx solid #f7d046; }
 .cell.future { opacity: .45; }
-.cell .day { font-size: 26rpx; font-weight: 700; color: #14362A; }
+.cell .day {
+  font-size: 26rpx; line-height: 32rpx; font-weight: 700; color: #14362A;
+  transition: font-size 460ms ease, line-height 460ms ease;
+}
 .cell .cell-parts {
-  display: flex; flex-direction: column; align-items: center;
-  gap: 2rpx; max-height: 44rpx; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 2rpx;
+  max-height: 44rpx; overflow: hidden; opacity: 1;
+  transition: opacity 160ms ease, max-height 460ms ease;
 }
-.cell .pt { font-size: 16rpx; font-weight: 700; }
+.cell .pt { font-size: 16rpx; line-height: 18rpx; font-weight: 700; }
 .cell .tick {
-  width: 20rpx; height: 20rpx; border-radius: 50%; color: #fff;
-  font-size: 14rpx; display: flex; align-items: center; justify-content: center;
+  width: 20rpx; height: 20rpx; border-radius: 50%; color: #fff; font-size: 14rpx;
+  display: flex; align-items: center; justify-content: center; opacity: 1;
+  transition: opacity 160ms ease, height 460ms ease;
 }
+.year-mode .cell { height: 80rpx; background: transparent; border-radius: 12rpx; }
+.year-mode .cell.today { border-width: 8rpx; }
+.year-mode .cell .day { font-size: 48rpx; line-height: 54rpx; }
+.year-mode .cell .cell-parts { opacity: 0; max-height: 0; }
+.year-mode .cell .tick { opacity: 0; height: 0; }
 
 .parts-bar { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 20rpx; align-items: center; }
 .parts-label { font-size: 22rpx; color: #6E8479; margin-right: 4rpx; }
@@ -127,32 +166,3 @@
   background: #F6F8F7; border-radius: 16rpx; font-size: 28rpx;
   margin-bottom: 24rpx;
 }
-
-/* 年视图 */
-.year-grid {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 16rpx;
-}
-.year-month {
-  background: #FAFBFA; border-radius: 14rpx; padding: 16rpx;
-}
-
-.year-month-title {
-  font-size: 22rpx; font-weight: 700; color: #6E8479; margin-bottom: 8rpx;
-}
-.year-weekdays {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 2rpx;
-  margin-bottom: 4rpx;
-}
-.year-weekdays view {
-  text-align: center; font-size: 16rpx; color: #9AAEA3;
-}
-.year-days {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 2rpx;
-}
-.year-day {
-  aspect-ratio: 1/1; display: flex; align-items: center; justify-content: center;
-  font-size: 18rpx; color: #B0BCB5; border-radius: 4rpx;
-}
-.year-day.empty { background: transparent; }
-.year-day.checked { font-weight: 700; }
-.year-day.today { background: #f7d046; color: #14362A; font-weight: 800; }

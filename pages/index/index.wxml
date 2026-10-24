@@ -29,11 +29,11 @@
 
   <view class="panel">
     <view class="panel-head">
-      <view class="title">{{year}}年{{month}}月</view>
+      <view class="title">{{year}}年{{viewMode === 'month' ? month + '月' : ''}}</view>
       <view class="head-actions">
-        <view class="view-toggle" bindtap="switchViewMode">
-          <view class="toggle-item {{viewMode==='month'?'on':''}}">月</view>
-          <view class="toggle-item {{viewMode==='year'?'on':''}}">年</view>
+        <view class="view-toggle">
+          <view class="toggle-item toggle-month {{viewMode==='month'?'on':''}}" data-mode="month" bindtap="switchViewMode">月</view>
+          <view class="toggle-item toggle-year {{viewMode==='year'?'on':''}}" data-mode="year" bindtap="switchViewMode">年</view>
         </view>
         <view class="pager">
           <view class="pager-btn" bindtap="prevMonth">‹</view>
@@ -42,47 +42,32 @@
       </view>
     </view>
 
-    <!-- 月视图 -->
-    <block wx:if="{{viewMode === 'month'}}">
-      <view class="weekdays">
-        <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
-      </view>
-
-      <view class="calendar">
-        <block wx:for="{{calendar}}" wx:key="key">
-          <view class="cell {{item.isEmpty ? 'empty' : ''}} {{item.isChecked ? 'done' : ''}} {{item.isToday ? 'today' : ''}} {{item.isFuture ? 'future' : ''}}"
-                style="{{item.isChecked ? 'background:'+theme.light+';border-color:'+theme.border+';' : ''}}"
-                data-date="{{item.date}}" bindtap="toggleDay">
-            <view class="day" style="{{item.isChecked ? 'color:'+theme.deep : ''}}">{{item.day}}</view>
-            <view wx:if="{{item.isChecked && item.parts.length > 0}}" class="cell-parts">
-              <view wx:for="{{item.parts}}" wx:for-item="p" wx:key="*this" class="pt" style="color:{{theme.deep}};">{{p}}</view>
+    <!-- One persistent set of cards supplies both views and the shared-element transition. -->
+    <view class="calendar-stage {{viewMode === 'year' ? 'year-mode' : 'month-mode'}} {{viewAnimating ? 'is-animating' : ''}}"
+          style="{{calendarStageStyle}}" bindtouchstart="onCalendarTouchStart" bindtouchmove="onCalendarTouchMove"
+          bindtouchend="onCalendarTouchEnd" bindtouchcancel="onCalendarTouchCancel">
+      <view wx:for="{{yearGrid}}" wx:for-item="m" wx:key="month" id="month-card-{{m.month}}"
+            class="month-card {{m.isCurrent ? 'current' : ''}}" data-month="{{m.month}}" bindtap="selectYearMonth"
+            aria-role="button" aria-label="{{year}}年{{m.month}}月" aria-hidden="{{viewMode === 'month' && !m.isCurrent}}"
+            style="{{m.style}}background:{{viewMode === 'year' && m.isCurrent ? theme.soft : '#FFFFFF'}};">
+        <view class="month-caption" style="color:{{m.isCurrent ? theme.deep : '#6E8479'}};">{{m.month}}月</view>
+        <view class="weekdays">
+          <text>一</text><text>二</text><text>三</text><text>四</text><text>五</text><text>六</text><text>日</text>
+        </view>
+        <view class="calendar">
+          <view wx:for="{{m.cells}}" wx:for-item="c" wx:key="key"
+                class="cell {{c.isEmpty ? 'empty' : ''}} {{c.isChecked ? 'done' : ''}} {{c.isToday ? 'today' : ''}} {{c.isFuture ? 'future' : ''}}"
+                style="{{c.isChecked ? 'background:'+theme.light+';border-color:'+theme.border+';' : ''}}"
+                data-date="{{c.date}}" bindtap="toggleDay">
+            <text wx:if="{{!c.isEmpty}}" class="day" style="{{c.isChecked ? 'color:'+theme.deep+';' : ''}}">{{c.day}}</text>
+            <view wx:if="{{m.isCurrent && c.isChecked && c.parts.length > 0}}" class="cell-parts">
+              <text wx:for="{{c.parts}}" wx:for-item="p" wx:key="*this" class="pt" style="color:{{theme.deep}};">{{p}}</text>
             </view>
-            <view wx:elif="{{item.isChecked}}" class="tick" style="background:{{theme.main}};">✓</view>
+            <view wx:elif="{{m.isCurrent && c.isChecked}}" class="tick" style="background:{{theme.main}};">✓</view>
           </view>
-        </block>
+        </view>
       </view>
-    </block>
-
-    <!-- 年视图 -->
-    <block wx:else>
-      <view class="year-grid">
-        <block wx:for="{{yearGrid}}" wx:for-item="m" wx:key="month">
-          <view class="year-month {{m.isCurrent ? 'current' : ''}}" style="{{m.isCurrent ? 'background:'+theme.main+'1A;' : ''}}">
-            <view class="year-month-title">{{m.month}}月</view>
-            <view class="year-weekdays">
-              <view>一</view><view>二</view><view>三</view><view>四</view><view>五</view><view>六</view><view>日</view>
-            </view>
-            <view class="year-days">
-              <block wx:for="{{m.cells}}" wx:for-item="c" wx:key="key">
-                <view wx:if="{{c.isEmpty}}" class="year-day empty"></view>
-                <view wx:else class="year-day {{c.isChecked ? 'checked' : ''}} {{c.isToday ? 'today' : ''}}"
-                      style="{{c.isChecked ? 'color:'+theme.main+';' : ''}}">{{c.day}}</view>
-              </block>
-            </view>
-          </view>
-        </block>
-      </view>
-    </block>
+    </view>
 
     <view class="parts-bar">
       <view class="parts-label">部位</view>

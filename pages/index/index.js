@@ -1,5 +1,6 @@
 const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
 const api = require('../../utils/api')
+const { calendarLayout } = require('../../utils/calendar-layout')
 const DEFAULT_PARTS = ['肩背', '臀腿', '有氧', '胸', '背', '肩', '手臂', '腿', '核心']
 
 const THEMES = {
@@ -28,6 +29,8 @@ Page({
     calendar: [],
     yearGrid: [],
     viewMode: 'month',
+    viewAnimating: false,
+    calendarStageStyle: '',
     stats: { total: 0, month: 0, week: 0, streak: 0 },
     themeKey: 'green',
     theme: THEMES.green,
@@ -67,14 +70,22 @@ Page({
   },
 
   onHide: function () {
+    this.finishCalendarTransition()
+    this._calendarTouch = null
     this._loadRequest = (this._loadRequest || 0) + 1
     this.setData({ loading: false })
   },
 
   refreshViews: function () {
-    this.renderCalendar()
-    this.renderYearGrid()
+    this.setData(this.buildCalendarState())
     this.calcStats()
+  },
+
+  onUnload: function () {
+    this._calendarDisposed = true
+    if (this._calendarTimer) clearTimeout(this._calendarTimer)
+    this._loadRequest = (this._loadRequest || 0) + 1
+    this._calendarTouch = null
   },
 
   loadCheckins: async function () {
@@ -107,29 +118,102 @@ Page({
     }
   },
 
-  renderCalendar: function () {
-    var d = this.data
-    this.setData({ calendar: monthCells(d.year, d.month).map(function (cell) {
-      return Object.assign({}, cell, {
-        isFuture: cell.date > d.today, isToday: cell.date === d.today,
-        isChecked: !!d.checkins[cell.date], parts: d.checkins[cell.date] || []
-      })
-    }) })
+  buildCalendarState: function (overrides) {
+    var d = Object.assign({}, this.data, overrides || {})
+    var layout = calendarLayout(this._calendarWidth || 326, this._calendarRpx || 0.5, d.viewMode, d.month, monthCells(d.year, d.month).length / 7)
+    var grid = layout.cards.map(function (card) {
+      var cells = monthCells(d.year, card.month)
+      // Six stable rows give every miniature the same size without replacing date nodes.
+      while (cells.length < 42) cells.push({ key: String(cells.length), isEmpty: true, day: '', date: '' })
+      return {
+        month: card.month, isCurrent: card.month === d.month, style: card.style,
+        cells: cells.map(function (cell) {
+          return Object.assign({}, cell, {
+            isChecked: !!d.checkins[cell.date], isToday: cell.date === d.today,
+            isFuture: cell.date > d.today, parts: d.checkins[cell.date] || []
+          })
+        })
+      }
+    })
+    return { yearGrid: grid, calendar: grid[d.month - 1].cells,
+      calendarStageStyle: 'height:' + layout.height.toFixed(3) + 'px;' }
   },
 
-  // 年视图：12个月份迷你网格
-  renderYearGrid: function () {
-    var d = this.data, grid = []
-    for (var month = 1; month <= 12; month++) {
-      grid.push({ month: month, isCurrent: month === d.month, cells: monthCells(d.year, month).map(function (cell) {
-        return Object.assign({}, cell, { isChecked: !!d.checkins[cell.date], isToday: cell.date === d.today })
-      }) })
+  onReady: function () { this.measureCalendar() },
+  onResize: function () {
+    var that = this
+    if (wx.nextTick) wx.nextTick(function () { that.measureCalendar() })
+    else this.measureCalendar()
+  },
+  measureCalendar: function () {
+    if (!wx.createSelectorQuery) return
+    var that = this
+    wx.createSelectorQuery().in(this).select('.calendar-stage').boundingClientRect(function (rect) {
+      if (!rect || !rect.width || that._calendarDisposed) return
+      var info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+      that._calendarWidth = rect.width
+      that._calendarRpx = info.windowWidth / 750
+      that.setData(that.buildCalendarState())
+    }).exec()
+  },
+
+  finishCalendarTransition: function () {
+    if (this._calendarTimer) clearTimeout(this._calendarTimer)
+    this._calendarTimer = null
+    this.setData({ viewAnimating: false })
+  },
+  animateCalendar: function (overrides) {
+    if (this.data.viewAnimating) return false
+    this._suppressCalendarTapUntil = Date.now() + 520
+    this.setData(Object.assign({}, overrides, this.buildCalendarState(overrides), { viewAnimating: true }))
+    this.calcStats()
+    var that = this
+    this._calendarTimer = setTimeout(function () {
+      that._calendarTimer = null
+      if (!that._calendarDisposed) that.setData({ viewAnimating: false })
+    }, 520)
+    return true
+  },
+  switchViewMode: function (e) {
+    var mode = e && e.currentTarget && e.currentTarget.dataset.mode
+    if (mode !== 'month' && mode !== 'year') mode = this.data.viewMode === 'month' ? 'year' : 'month'
+    if (mode !== this.data.viewMode) this.animateCalendar({ viewMode: mode })
+  },
+  selectYearMonth: function (e) {
+    if (this.data.viewMode !== 'year') return
+    var month = Number(e.currentTarget.dataset.month)
+    if (!Number.isInteger(month) || month < 1 || month > 12) return
+    this.animateCalendar({ viewMode: 'month', month: month })
+  },
+
+  onCalendarTouchStart: function (e) {
+    this._calendarTouch = null
+    if (this.data.viewMode !== 'month' || this.data.viewAnimating || !e.touches || e.touches.length !== 1) return
+    var touch = e.touches[0]
+    this._calendarTouch = { x: touch.clientX, y: touch.clientY, id: touch.identifier, at: Date.now() }
+  },
+  onCalendarTouchMove: function (e) {
+    if (!this._calendarTouch) return
+    if (!e.touches || e.touches.length !== 1) { this.onCalendarTouchCancel(); return }
+    var touch = e.touches[0]
+    if (Math.abs(touch.clientX - this._calendarTouch.x) > 10 || Math.abs(touch.clientY - this._calendarTouch.y) > 10) {
+      this._suppressCalendarTapUntil = Date.now() + 400
     }
-    this.setData({ yearGrid: grid })
   },
-
-  switchViewMode: function () {
-    this.setData({ viewMode: this.data.viewMode === 'month' ? 'year' : 'month' })
+  onCalendarTouchEnd: function (e) {
+    var start = this._calendarTouch
+    this._calendarTouch = null
+    if (!start || !e.changedTouches || !e.changedTouches.length) return
+    var end = e.changedTouches[0]
+    if (end.identifier !== start.id) return
+    var dx = end.clientX - start.x, dy = end.clientY - start.y
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) this._suppressCalendarTapUntil = Date.now() + 400
+    if (Date.now() - start.at > 800 || Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    this.changeMonth(dx < 0 ? 1 : -1)
+  },
+  onCalendarTouchCancel: function () {
+    this._calendarTouch = null
+    this._suppressCalendarTapUntil = Date.now() + 400
   },
 
   calcStats: function () {
@@ -172,6 +256,7 @@ Page({
   },
 
   toggleDay: async function (e) {
+    if (this.data.viewMode !== 'month' || this.data.viewAnimating || Date.now() < (this._suppressCalendarTapUntil || 0)) return
     var date = e.currentTarget.dataset.date
     if (!date) return
     var today = fmt(new Date())
@@ -204,11 +289,19 @@ Page({
   changeMonth: function (offset) {
     var next = shiftMonth(this.data.year, this.data.month, offset)
     if (next.year < 1900 || next.year > 2200) return
-    this.setData(next)
-    this.refreshViews()
+    this.animateCalendar(next)
   },
-  prevMonth: function () { this.changeMonth(-1) },
-  nextMonth: function () { this.changeMonth(1) },
+  changePeriod: function (offset) {
+    if (this.data.viewAnimating) return
+    if (this.data.viewMode === 'year') {
+      var year = this.data.year + offset
+      if (year < 1900 || year > 2200) return
+      this.setData({ year: year })
+      this.refreshViews()
+    } else this.changeMonth(offset)
+  },
+  prevMonth: function () { this.changePeriod(-1) },
+  nextMonth: function () { this.changePeriod(1) },
 
   switchTheme: function (e) {
     var key = e.currentTarget.dataset.key

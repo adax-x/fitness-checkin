@@ -12,7 +12,7 @@ function setup(file,call=async()=>({checkins:[],next:''}),saved={}) {
   }
   const api={call,showError:(err,msg)=>errors.push([err,msg])}
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file+'.js'),'utf8'),{
-    Page:p=>page=p,wx,console,require:name=>name.endsWith('/date')?date:api
+    Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):api
   })
   page.data=structuredClone(page.data)
   page.setData=function(data,callback){for(const [key,value]of Object.entries(data)){const parts=key.split('.');let obj=this.data;for(const p of parts.slice(0,-1))obj=obj[p];obj[parts.at(-1)]=value}if(callback)callback()}
@@ -64,8 +64,8 @@ test('month navigation updates statistics; deleted custom parts remain in histor
   assert.equal(page.data.partsList.length,0)
   page.setData({year:2025,month:1,checkins:{'2025-01-01':['已删除部位'],'2025-02-01':[],'2025-02-02':[]}})
   page.refreshViews();assert.equal(page.data.stats.month,1)
-  page.nextMonth();assert.equal(page.data.stats.month,2)
-  page.prevMonth();page.showPartDetail({currentTarget:{dataset:{range:'month'}}})
+  page.nextMonth();assert.equal(page.data.stats.month,2);page.finishCalendarTransition()
+  page.prevMonth();page.finishCalendarTransition();page.showPartDetail({currentTarget:{dataset:{range:'month'}}})
   assert.equal(page.data.partStats[0].name,'已删除部位')
   assert.equal(page.data.partStats[0].count,1)
 })
@@ -172,4 +172,80 @@ test('missing server identity fails before undefined can enter page state',()=>{
   const {page}=setup('pages/group/group')
   assert.throws(()=>page.applyGroup(group('a'),undefined),/无法获取微信身份/)
   assert.equal(page.data.myOpenid,'')
+})
+
+test('year layout has exactly three columns and four rows with a matching expanded card',()=>{
+  const {calendarLayout}=require('../utils/calendar-layout')
+  const layout=calendarLayout(326,0.5,'year',10)
+  assert.equal(layout.cards.length,12)
+  const points=layout.cards.map(card=>card.style.match(/translate3d\(([-\d.]+)px,([-\d.]+)px/).slice(1).map(Number))
+  assert.equal(new Set(points.map(p=>p[0])).size,3)
+  assert.equal(new Set(points.map(p=>p[1])).size,4)
+  const month=calendarLayout(326,0.5,'month',10)
+  assert.ok(month.cards[9].style.includes('translate3d(0.000px,0.000px,0) scale(1.00000)'))
+})
+test('month-year-month keeps twelve cards and selects the clicked month without cloud writes',()=>{
+  let calls=0
+  const {page}=setup('pages/index/index',async()=>{calls++;return {}})
+  page.switchViewMode({currentTarget:{dataset:{mode:'year'}}})
+  assert.equal(page.data.viewMode,'year')
+  assert.equal(page.data.viewAnimating,true)
+  assert.equal(page.data.yearGrid.length,12)
+  assert.ok(page.data.yearGrid.every(m=>m.cells.length===42))
+  page.selectYearMonth({currentTarget:{dataset:{month:3}}})
+  assert.equal(page.data.viewMode,'year','repeat input during transition must be ignored')
+  page.finishCalendarTransition()
+  page.selectYearMonth({currentTarget:{dataset:{month:3}}})
+  assert.equal(page.data.viewMode,'month')
+  assert.equal(page.data.month,3)
+  assert.equal(page.data.yearGrid.filter(m=>m.isCurrent)[0].month,3)
+  assert.equal(calls,0)
+  page.finishCalendarTransition()
+})
+test('horizontal swipe navigates across years and does not accidentally check in',async()=>{
+  let calls=0
+  const {page}=setup('pages/index/index',async()=>{calls++;return {}})
+  page._loaded=true;page.setData({year:2025,month:12})
+  page.onCalendarTouchStart({touches:[{clientX:250,clientY:100,identifier:1}]})
+  page.onCalendarTouchMove({touches:[{clientX:100,clientY:110,identifier:1}]})
+  page.onCalendarTouchEnd({changedTouches:[{clientX:100,clientY:110,identifier:1}]})
+  assert.equal(page.data.year,2026);assert.equal(page.data.month,1)
+  await page.toggleDay(tap('2025-12-01'))
+  assert.equal(calls,0)
+  page.finishCalendarTransition()
+})
+test('vertical scrolling, short drags and canceled multi-touch do not change months',()=>{
+  const {page}=setup('pages/index/index')
+  const original=page.data.month
+  for(const [dx,dy]of [[20,2],[60,100],[5,120]]) {
+    page.onCalendarTouchStart({touches:[{clientX:100,clientY:100,identifier:1}]})
+    page.onCalendarTouchEnd({changedTouches:[{clientX:100+dx,clientY:100+dy,identifier:1}]})
+    assert.equal(page.data.month,original)
+  }
+  page.onCalendarTouchStart({touches:[{clientX:100,clientY:100,identifier:1}]})
+  page.onCalendarTouchCancel()
+  page.onCalendarTouchEnd({changedTouches:[{clientX:0,clientY:100,identifier:1}]})
+  assert.equal(page.data.month,original)
+})
+test('year arrows navigate years and transition timers are cleaned up on hide/unload',()=>{
+  const {page}=setup('pages/index/index')
+  page.switchViewMode({currentTarget:{dataset:{mode:'year'}}})
+  page.onHide()
+  assert.equal(page._calendarTimer,null)
+  assert.equal(page.data.viewAnimating,false)
+  const year=page.data.year
+  page.nextMonth();assert.equal(page.data.year,year+1)
+  page.prevMonth();assert.equal(page.data.year,year)
+  page.switchViewMode({currentTarget:{dataset:{mode:'month'}}})
+  page.onUnload()
+  assert.equal(page._calendarDisposed,true)
+})
+
+test('month height follows four-to-six real weeks while year cards keep stable six-row geometry',()=>{
+  const {page}=setup('pages/index/index')
+  page.setData({year:2021,month:2});page.refreshViews()
+  assert.equal(page.data.calendarStageStyle,'height:240.000px;')
+  page.setData({year:2020,month:8});page.refreshViews()
+  assert.equal(page.data.calendarStageStyle,'height:352.000px;')
+  assert.ok(page.data.yearGrid.every(m=>m.cells.length===42))
 })
