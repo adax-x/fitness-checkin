@@ -15,7 +15,7 @@ function setup(file,call=async()=>({checkins:[],next:''}),saved={}) {
     Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):name.endsWith('/parts')?require('../utils/parts'):api
   })
   page.data=structuredClone(page.data)
-  page.setData=function(data,callback){for(const [key,value]of Object.entries(data)){const parts=key.split('.');let obj=this.data;for(const p of parts.slice(0,-1))obj=obj[p];obj[parts.at(-1)]=value}if(callback)callback()}
+  page.setData=function(data,callback){for(const [key,value]of Object.entries(data)){const parts=key.match(/[^.[\]]+/g);let obj=this.data;for(const p of parts.slice(0,-1))obj=obj[p];obj[parts.at(-1)]=value}if(callback)callback()}
   page.onLoad({})
   return {page,wx,errors,notices,pending}
 }
@@ -310,4 +310,38 @@ test('all name forms reject more than ten characters before making cloud mutatio
   await page.onNicknameInput({detail:{value:'12345678901'}})
   assert.equal(calls,0)
   assert.equal(notices.length,3)
+})
+
+test('checkin feedback is immediate but success is withheld until personal persistence',async()=>{
+  const network=deferred()
+  const {page,notices}=setup('pages/index/index',()=>network.promise)
+  page._loaded=true;page.setData({year:2025,month:1});page.refreshViews()
+  const updates=[],setData=page.setData
+  page.setData=function(patch,cb){updates.push(patch);return setData.call(this,patch,cb)}
+  const action=page.toggleDay(tap('2025-01-01'))
+  assert.ok(page.data.checkins['2025-01-01'])
+  assert.equal(page.data.pendingDates['2025-01-01'],true)
+  const index=page.data.calendar.findIndex(c=>c.date==='2025-01-01')
+  assert.equal(page.data.calendar[index].isPending,true)
+  assert.equal(notices.length,0)
+  assert.ok(!updates.some(patch=>Object.hasOwn(patch,'yearGrid')),'one date must not resend the whole year')
+  network.resolve({date:'2025-01-01',checked:true,parts:[]});await action
+  assert.equal(page.data.pendingDates['2025-01-01'],undefined)
+  assert.equal(page.data.calendar[index].isPending,false)
+  assert.equal(notices.at(-1).title,'已打卡')
+})
+test('failed optimistic save restores the date while preserving another successful date',async()=>{
+  const requests=[]
+  const {page,errors}=setup('pages/index/index',(action,data)=>{
+    if(action==='listPersonal')return Promise.resolve({checkins:[{date:'2025-01-02',parts:[]}],next:''})
+    const d=deferred();requests.push({...d,data});return d.promise
+  })
+  page._loaded=true;page.setData({year:2025,month:1});page.refreshViews()
+  const first=page.toggleDay(tap('2025-01-01')),second=page.toggleDay(tap('2025-01-02'))
+  requests[1].resolve({date:'2025-01-02',checked:true,parts:[]});await second
+  requests[0].reject(Error('network'));await first
+  assert.equal(page.data.checkins['2025-01-01'],undefined)
+  assert.ok(page.data.checkins['2025-01-02'])
+  assert.equal(Object.keys(page.data.pendingDates).length,0)
+  assert.equal(errors.length,1)
 })

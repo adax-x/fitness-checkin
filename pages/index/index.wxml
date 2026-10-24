@@ -57,9 +57,10 @@
         </view>
         <view class="calendar">
           <view wx:for="{{m.cells}}" wx:for-item="c" wx:key="key"
-                class="cell {{c.isEmpty ? 'empty' : ''}} {{c.isChecked ? 'done' : ''}} {{c.isToday ? 'today' : ''}} {{c.isFuture ? 'future' : ''}}"
+                class="cell {{c.isEmpty ? 'empty' : ''}} {{c.isChecked ? 'done' : ''}} {{c.isToday ? 'today' : ''}} {{c.isFuture ? 'future' : ''}} {{c.isPending ? 'saving' : ''}}"
                 style="{{c.isChecked ? 'background:'+theme.light+';border-color:'+theme.border+';' : ''}}"
                 data-date="{{c.date}}" bindtap="toggleDay">
+            <view wx:if="{{m.isCurrent && c.isPending}}" class="save-indicator" style="background:{{theme.main}};"></view>
             <text wx:if="{{!c.isEmpty}}" class="day" style="{{c.isChecked ? 'color:'+theme.deep+';' : ''}}">{{c.day}}</text>
             <view wx:if="{{m.isCurrent && c.isChecked && c.parts.length > 0}}" class="cell-parts">
               <text wx:for="{{c.parts}}" wx:for-item="p" wx:key="*this" class="pt" style="color:{{theme.deep}};">{{p}}</text>

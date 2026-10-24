@@ -30,24 +30,80 @@ function createLegacyClient(runtime, raw) {
     queues[key] = next
     return next.finally(function () { if (queues[key] === next) delete queues[key] })
   }
+  var sequence = 0, workers = {}
   function pendingKey(openid) { return 'pendingGroupSync:' + openid }
+  function pending(openid) { return runtime.getStorageSync(pendingKey(openid)) || {} }
   function mark(openid, date) {
-    var saved = runtime.getStorageSync(pendingKey(openid)) || {}
-    saved[date] = true
+    var saved = pending(openid)
+    var version = Date.now() + ':' + (++sequence)
+    saved[date] = { version: version, ready: false, checked: null }
+    runtime.setStorageSync(pendingKey(openid), saved)
+    return version
+  }
+  function ready(openid, date, version, checked) {
+    var saved = pending(openid)
+    if (!saved[date] || saved[date].version !== version) return
+    saved[date] = { version: version, ready: true, checked: checked }
     runtime.setStorageSync(pendingKey(openid), saved)
   }
-  async function sync(openid, date) {
-    var result = await query(openid, { date: date }).limit(1).get()
-    await raw('syncCheckin', { date: date, checked: result.data.some(function (r) { return r.checked !== false }) })
-    var saved = runtime.getStorageSync(pendingKey(openid)) || {}
-    delete saved[date]
-    runtime.setStorageSync(pendingKey(openid), saved)
+  function recover(openid) {
+    var saved = pending(openid), changed = false
+    Object.keys(saved).forEach(function (date) {
+      if (queues[openid + ':' + date]) return
+      var entry = saved[date]
+      if (!entry || typeof entry !== 'object' || entry.ready === false) {
+        saved[date] = { version: entry && entry.version || 'legacy', ready: true, checked: null }
+        changed = true
+      }
+    })
+    if (changed) runtime.setStorageSync(pendingKey(openid), saved)
   }
-  async function flush(openid) {
-    var saved = runtime.getStorageSync(pendingKey(openid)) || {}
-    for (var date of Object.keys(saved)) {
-      await serial(openid + ':' + date, function () { return sync(openid, date) })
+  function nextPending(openid) {
+    var saved = pending(openid)
+    var date = Object.keys(saved).find(function (day) {
+      return saved[day].ready && !queues[openid + ':' + day]
+    })
+    return date ? { date: date, entry: saved[date] } : null
+  }
+  async function drain(openid) {
+    var job
+    while ((job = nextPending(openid))) {
+      // Reconcile at execution time: another device may have changed this date
+      // while a previous group request was in flight. This read is off the UI path.
+      var result = await query(openid, { date: job.date }).limit(1).get()
+      var latest = pending(openid)[job.date]
+      if (!latest || latest.version !== job.entry.version || queues[openid + ':' + job.date]) continue
+      var checked = result.data.some(function (r) { return r.checked !== false })
+      await raw('syncCheckin', { date: job.date, checked: checked })
+      var saved = pending(openid)
+      // An older request must never acknowledge a newer save/cancel.
+      if (saved[job.date] && saved[job.date].version === job.entry.version) {
+        delete saved[job.date]
+        runtime.setStorageSync(pendingKey(openid), saved)
+      }
     }
+  }
+  function flush(openid) {
+    if (workers[openid]) return workers[openid]
+    var job = Promise.resolve().then(function () { return drain(openid) })
+    workers[openid] = job
+    job.then(function () {
+      if (workers[openid] === job) delete workers[openid]
+      if (nextPending(openid)) background(openid)
+    }, function () {
+      if (workers[openid] === job) delete workers[openid]
+      // Keep the durable outbox. A later page load or save will retry.
+    })
+    return job
+  }
+  function background(openid) { flush(openid).catch(function () {}) }
+  async function waitForWrites(openid) {
+    var writes = Object.keys(queues).filter(function (key) { return key.indexOf(openid + ':') === 0 })
+      .map(function (key) { return queues[key] })
+    await Promise.all(writes)
+  }
+  async function flushReady(openid) {
+    do { await flush(openid) } while (nextPending(openid))
   }
   async function avatars(groupId) {
     var groups = (await raw('myGroups')).groups || []
@@ -67,32 +123,60 @@ function createLegacyClient(runtime, raw) {
   }
   async function call(action, data, openid) {
     if (action === 'listPersonal') {
-      await flush(openid)
+      recover(openid)
+      background(openid)
       return page(openid, data.after)
     }
-    if (action === 'setCheckin') return serial(openid + ':' + data.date, async function () {
-      mark(openid, data.date)
-      var existing = await all(openid, { date: data.date })
-      if (data.checked) {
-        if (existing.length) {
-          await db().collection('checkins').doc(existing[0]._id).update({ data: { parts: data.parts, checked: true } })
-          for (var duplicate of existing.slice(1)) await db().collection('checkins').doc(duplicate._id).remove()
-        } else await db().collection('checkins').add({ data: { date: data.date, parts: data.parts, createdAt: db().serverDate() } })
-      } else {
-        for (var row of existing) await db().collection('checkins').doc(row._id).remove()
+    if (action === 'setCheckin') {
+      var version
+      try {
+        var result = await serial(openid + ':' + data.date, async function () {
+          version = mark(openid, data.date)
+          var existing = await all(openid, { date: data.date })
+          if (data.checked) {
+            if (existing.length) {
+              await db().collection('checkins').doc(existing[0]._id).update({ data: { parts: data.parts, checked: true } })
+              for (var duplicate of existing.slice(1)) await db().collection('checkins').doc(duplicate._id).remove()
+            } else await db().collection('checkins').add({ data: { date: data.date, parts: data.parts, createdAt: db().serverDate() } })
+          } else {
+            for (var row of existing) await db().collection('checkins').doc(row._id).remove()
+          }
+          ready(openid, data.date, version, data.checked)
+          return { date: data.date, checked: data.checked, parts: data.checked ? data.parts : [] }
+        })
+        // The foreground promise ends at personal persistence, never at group sync.
+        background(openid)
+        return result
+      } catch (err) {
+        if (version) ready(openid, data.date, version, null)
+        throw err
       }
-      await sync(openid, data.date)
-      return { date: data.date, checked: data.checked, parts: data.checked ? data.parts : [] }
-    })
+    }
     if (action === 'resetPersonal') {
       var rows = await all(openid)
       var dates = Array.from(new Set(rows.map(function (r) { return r.date })))
-      dates.forEach(function (date) { mark(openid, date) })
-      for (var row of rows) await db().collection('checkins').doc(row._id).remove()
-      await flush(openid)
-      return { reset: true }
+      var versions = {}
+      dates.forEach(function (date) { versions[date] = mark(openid, date) })
+      try {
+        for (var row of rows) await db().collection('checkins').doc(row._id).remove()
+        dates.forEach(function (date) { ready(openid, date, versions[date], false) })
+        await flushReady(openid)
+        return { reset: true }
+      } catch (err) {
+        dates.forEach(function (date) { ready(openid, date, versions[date], null) })
+        throw err
+      }
+    }
+    if (action === 'listCheckins') {
+      await waitForWrites(openid)
+      recover(openid)
+      await flushReady(openid)
+      return raw(action, data)
     }
     if (action === 'importHistory') {
+      await waitForWrites(openid)
+      recover(openid)
+      await flushReady(openid)
       var history = (await all(openid)).filter(function (r) { return r.checked !== false })
       var dates = Array.from(new Set(history.map(function (r) { return r.date })))
       for (var i = 0; i < dates.length; i += 10) await raw('importHistory', { groupId: data.groupId, dates: dates.slice(i, i + 10) })

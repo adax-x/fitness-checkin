@@ -24,6 +24,7 @@ Page({
     year: 0, month: 0, today: '',
     loading: false,
     checkins: {},
+    pendingDates: {},
     selectedParts: [],
     partsList: [],
     partsDeleteMode: false,
@@ -136,7 +137,7 @@ Page({
         cells: cells.map(function (cell) {
           return Object.assign({}, cell, {
             isChecked: !!d.checkins[cell.date], isToday: cell.date === d.today,
-            isFuture: cell.date > d.today, parts: d.checkins[cell.date] || []
+            isFuture: cell.date > d.today, isPending: !!d.pendingDates[cell.date], parts: d.checkins[cell.date] || []
           })
         })
       }
@@ -262,6 +263,29 @@ Page({
     this.setData({ partsList: partsList, selectedParts: selectedParts })
   },
 
+  applyCheckinState: function (date, checked, parts, saving) {
+    var checkins = Object.assign({}, this.data.checkins)
+    if (checked) checkins[date] = parts
+    else delete checkins[date]
+    var pending = Object.assign({}, this.data.pendingDates)
+    if (saving) pending[date] = true
+    else delete pending[date]
+    var patch = { checkins: checkins, pendingDates: pending }
+    var month = Number(date.slice(5, 7)) - 1
+    if (Number(date.slice(0, 4)) === this.data.year && this.data.yearGrid[month]) {
+      var cells = this.data.yearGrid[month].cells
+      var index = cells.findIndex(function (cell) { return cell.date === date })
+      if (index >= 0) {
+        var cell = Object.assign({}, cells[index], { isChecked: checked, parts: checked ? parts : [], isPending: saving })
+        patch['yearGrid[' + month + '].cells[' + index + ']'] = cell
+        if (month + 1 === this.data.month) patch['calendar[' + index + ']'] = cell
+      }
+    }
+    // Updating one date keeps the other 11 calendars and their animations untouched.
+    this.setData(patch)
+    this.calcStats()
+  },
+
   toggleDay: async function (e) {
     if (this.data.viewMode !== 'month' || this.data.viewAnimating || Date.now() < (this._suppressCalendarTapUntil || 0)) return
     var date = e.currentTarget.dataset.date
@@ -275,17 +299,17 @@ Page({
     if (this._pending.has(date)) return
     this._pending.add(date)
     this._loadRequest = (this._loadRequest || 0) + 1
-    var checked = !this.data.checkins[date]
+    var previous = this.data.checkins[date]
+    var checked = !previous
+    var parts = checked ? this.data.selectedParts.slice() : []
+    this.applyCheckinState(date, checked, parts, true)
     try {
-      var result = await api.call('setCheckin', { date: date, checked: checked, parts: checked ? this.data.selectedParts.slice() : [] })
-      var checkins = Object.assign({}, this.data.checkins)
-      if (result.checked) checkins[date] = result.parts
-      else delete checkins[date]
-      this.setData({ checkins: checkins })
-      this.refreshViews()
+      var result = await api.call('setCheckin', { date: date, checked: checked, parts: parts })
+      this.applyCheckinState(date, result.checked, result.parts, false)
       wx.showToast({ title: result.checked ? '已打卡' : '已取消', icon: 'none' })
     } catch (err) {
-      api.showError(err, checked ? '打卡失败，请重试' : '取消失败，请重试')
+      this.applyCheckinState(date, !!previous, previous || [], false)
+      api.showError(err, checked ? '打卡保存失败，请重试' : '取消保存失败，请重试')
       this._loaded = false
     } finally {
       this._pending.delete(date)

@@ -5,7 +5,7 @@ function deployedFixture(options={}) {
   const db=new FakeDB(), calls=[],storage=new Map()
   let created=0,failSync=options.failSync||false
   const group={_id:'g',creator:'me',name:'Existing',members:[{openid:'me',color:'#00C853',avatar:'cloud://env/avatars/me/a.png'}]}
-  const supported=new Set(['whoami','myGroups','getAvatars','syncCheckin','importHistory','create','join','joinByCode','leaveGroup'])
+  const supported=new Set(['whoami','myGroups','getAvatars','syncCheckin','importHistory','create','join','joinByCode','leaveGroup','listCheckins'])
   const runtime={
     getStorageSync:key=>structuredClone(storage.get(key)),
     setStorageSync:(key,value)=>storage.set(key,structuredClone(value)),
@@ -14,7 +14,7 @@ function deployedFixture(options={}) {
         command:db.command,serverDate:()=>new Date(),
         collection:name=>{
           const collection=db.collection(name)
-          collection.add=async({data})=>{const id='new'+(++created);db.seed(name,id,{...data,_openid:'me'});return {_id:id}}
+          collection.add=async({data})=>{if(options.persistGate)await options.persistGate;const id='new'+(++created);db.seed(name,id,{...data,_openid:'me'});return {_id:id}}
           return collection
         }
       }),
@@ -27,6 +27,7 @@ function deployedFixture(options={}) {
         }
         if(data.action==='myGroups')return {result:{groups:[group]}}
         if(data.action==='getAvatars')return {result:{urlMap:Object.fromEntries(data.fileIDs.map(id=>[id,'https://example.test/avatar']))}}
+        if(data.action==='syncCheckin'&&options.syncGate)await options.syncGate(data)
         if(data.action==='syncCheckin'&&failSync){failSync=false;throw Error('network')}
         if(data.action==='create'||data.action==='join'||data.action==='joinByCode')return {result:{group,groupId:'g',already:false}}
         return {result:{ok:true,synced:1,deleted:true}}
@@ -63,11 +64,14 @@ test('old backend set/cancel use supported database operations and synchronize t
 })
 test('failed old group sync is retained and reconciled on the next load',async()=>{
   const {db,client,calls,storage}=deployedFixture({failSync:true})
-  await assert.rejects(client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]}),/network/)
+  const saved=await client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]})
+  await new Promise(r=>setImmediate(r))
+  assert.equal(saved.checked,true)
   assert.equal(db.table('checkins').size,1)
-  assert.equal(storage.get('pendingGroupSync:me')['2025-01-01'],true)
+  assert.equal(storage.get('pendingGroupSync:me')['2025-01-01'].ready,true)
   const result=await client.call('listPersonal',{})
   assert.equal(result.checkins.length,1)
+  await client.call('listCheckins',{groupId:'g',year:2025,month:1})
   assert.deepEqual(storage.get('pendingGroupSync:me'),{})
   assert.equal(calls.filter(c=>c.action==='syncCheckin').length,2)
 })
@@ -115,4 +119,73 @@ test('the ten-character name cap also protects the still-deployed legacy API',as
   await assert.rejects(client.call('create',{name:'12345678901'}),/10/)
   await assert.rejects(client.call('updateMember',{groupId:'g',field:'nickname',value:'12345678901'}),/10/)
   assert.equal(calls.length,0)
+})
+
+function gate(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
+test('slow group sync never delays personal save, cancel or personal history reads',async()=>{
+  const network=gate()
+  const {client,db,storage,calls}=deployedFixture({syncGate:()=>network.promise})
+  const saved=await client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]})
+  assert.equal(saved.checked,true)
+  assert.equal(db.table('checkins').size,1)
+  const version=storage.get('pendingGroupSync:me')['2025-01-01'].version
+  const canceled=await client.call('setCheckin',{date:'2025-01-01',checked:false,parts:[]})
+  assert.equal(canceled.checked,false);assert.equal(db.table('checkins').size,0)
+  const latest=storage.get('pendingGroupSync:me')['2025-01-01']
+  assert.notEqual(latest.version,version);assert.equal(latest.checked,false)
+  const personal=await client.call('listPersonal',{});assert.equal(personal.checkins.length,0)
+  let groupRead=false
+  const read=client.call('listCheckins',{groupId:'g',year:2025,month:1}).then(()=>groupRead=true)
+  await new Promise(r=>setImmediate(r))
+  assert.equal(groupRead,false)
+  network.resolve()
+  await read
+  assert.equal(calls.filter(c=>c.action==='syncCheckin').at(-1).checked,false)
+  assert.deepEqual(storage.get('pendingGroupSync:me'),{})
+})
+test('crash recovery reconciles incomplete and legacy outbox entries from actual personal state',async()=>{
+  const {client,storage,calls}=deployedFixture()
+  storage.set('pendingGroupSync:me',{'2025-01-01':true,'2025-01-02':{version:'crashed',ready:false,checked:true}})
+  await client.call('listPersonal',{})
+  await client.call('listCheckins',{groupId:'g',year:2025,month:1})
+  assert.deepEqual(calls.filter(c=>c.action==='syncCheckin').map(c=>c.checked),[false,false])
+  assert.deepEqual(storage.get('pendingGroupSync:me'),{})
+})
+test('reset overrides a previous in-flight group save and waits for the final cancellation',async()=>{
+  const network=gate()
+  const {client,calls,storage}=deployedFixture({syncGate:()=>network.promise})
+  await client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]})
+  let resetDone=false
+  const reset=client.call('resetPersonal',{}).then(()=>resetDone=true)
+  await new Promise(r=>setImmediate(r));assert.equal(resetDone,false)
+  network.resolve();await reset
+  assert.equal(calls.filter(c=>c.action==='syncCheckin').at(-1).checked,false)
+  assert.deepEqual(storage.get('pendingGroupSync:me'),{})
+})
+
+test('queued group synchronization reads current personal state instead of replaying stale intent',async()=>{
+  const network=gate()
+  const {client,db,calls}=deployedFixture({syncGate:()=>network.promise})
+  await client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]})
+  await client.call('setCheckin',{date:'2025-01-02',checked:true,parts:[]})
+  const second=[...db.table('checkins').values()].find(row=>row.date==='2025-01-02')
+  db.write('checkins',second._id,null) // Another device canceled while this job was queued.
+  network.resolve()
+  await client.call('listCheckins',{groupId:'g',year:2025,month:1})
+  assert.equal(calls.filter(c=>c.action==='syncCheckin'&&c.date==='2025-01-02').at(-1).checked,false)
+})
+
+test('entering a group waits for an in-flight personal write before syncing and reading',async()=>{
+  const write=gate()
+  const {client,calls}=deployedFixture({persistGate:write.promise})
+  const saving=client.call('setCheckin',{date:'2025-01-01',checked:true,parts:[]})
+  await new Promise(r=>setImmediate(r))
+  let readDone=false
+  const reading=client.call('listCheckins',{groupId:'g',year:2025,month:1}).then(()=>readDone=true)
+  await new Promise(r=>setImmediate(r))
+  assert.equal(readDone,false)
+  assert.ok(!calls.some(c=>c.action==='listCheckins'))
+  write.resolve()
+  await Promise.all([saving,reading])
+  assert.ok(calls.findIndex(c=>c.action==='syncCheckin')<calls.findIndex(c=>c.action==='listCheckins'))
 })
