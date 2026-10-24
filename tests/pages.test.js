@@ -155,3 +155,21 @@ test('hiding a group page invalidates unfinished selection reads',async()=>{
   await request
   assert.equal(page.data.group._id,undefined)
 })
+
+test('cloud file IDs are never rendered as local image paths while signing is pending',async()=>{
+  const d=deferred()
+  const {page}=setup('pages/group/group',()=>d.promise)
+  const g=group('a');g.members[0].avatar='cloud://env/avatars/me/a.png'
+  page.applyGroup(g,'me')
+  assert.equal(page.data.group.members[0].avatar,'')
+  assert.equal(page.data.myAvatar,'')
+  d.resolve({urlMap:{'cloud://env/avatars/me/a.png':'https://example.test/signed.png'}})
+  await new Promise(r=>setImmediate(r))
+  assert.equal(page.data.group.members[0].avatar,'https://example.test/signed.png')
+  assert.equal(page.data.myAvatar,'https://example.test/signed.png')
+})
+test('missing server identity fails before undefined can enter page state',()=>{
+  const {page}=setup('pages/group/group')
+  assert.throws(()=>page.applyGroup(group('a'),undefined),/无法获取微信身份/)
+  assert.equal(page.data.myOpenid,'')
+})

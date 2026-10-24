@@ -55,6 +55,7 @@ Page({
   },
 
   applyGroup: function (group, openid) {
+    if (group && (typeof openid !== 'string' || !openid)) throw new Error('无法获取微信身份，请重新进入小程序')
     this._selection = (this._selection || 0) + 1
     this._checkinRequest = (this._checkinRequest || 0) + 1
     if (!group) {
@@ -70,11 +71,16 @@ Page({
       return 0
     })
     var me = members.find(function (m) { return m.openid === openid }) || {}
+    this._myAvatarFileID = me.avatar || ''
+    members = members.map(function (m) {
+      return Object.assign({}, m, { avatarFileID: m.avatar || '',
+        avatar: m.avatar && m.avatar.indexOf('cloud://') === 0 ? '' : m.avatar || '' })
+    })
     var colors = {}
     members.forEach(function (m) { colors[m.openid] = m.color })
     this.setData({
       group: Object.assign({}, group, { members: members }), myOpenid: openid,
-      myAvatar: me.avatar || '', myNickname: me.nickname || '', myColor: me.color || '#00C853',
+      myAvatar: me.avatar && me.avatar.indexOf('cloud://') !== 0 ? me.avatar : '', myNickname: me.nickname || '', myColor: me.color || '#00C853',
       colorMap: colors, groupCheckins: {}, kingOpenid: '', kingName: ''
     })
     if (this._visible !== false) wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: this.data.myColor })
@@ -125,9 +131,9 @@ Page({
       var result = await api.call('getGroupAvatars', { groupId: group._id })
       if (selection !== this._selection || this.data.group._id !== group._id) return
       var members = this.data.group.members.map(function (m) {
-        return Object.assign({}, m, { avatar: result.urlMap[m.avatar] || m.avatar })
+        return Object.assign({}, m, { avatar: result.urlMap[m.avatarFileID] || m.avatar })
       })
-      this.setData({ 'group.members': members, myAvatar: result.urlMap[this.data.myAvatar] || this.data.myAvatar })
+      this.setData({ 'group.members': members, myAvatar: result.urlMap[this._myAvatarFileID] || this.data.myAvatar })
     } catch (err) { api.showError(err, '头像加载失败，请重新进入页面重试') }
   },
 

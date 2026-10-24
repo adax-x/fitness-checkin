@@ -97,7 +97,7 @@ function createService(db, storage) {
   }
   return async function service(event, openid) {
     const { action } = event
-    if (action === 'whoami') return { openid }
+    if (action === 'whoami') return { openid, apiVersion: 2 }
     if (action === 'listPersonal') {
       const after = event.after || ''
       if (typeof after !== 'string' || after.length > 128) throw new Error('分页参数不合法')
