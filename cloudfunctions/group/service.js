@@ -144,7 +144,7 @@ function createService(db, storage) {
       })
     }
     if (action === 'create') {
-      const name = text(event.name || '我的健身小组', 20, '小组名')
+      const name = text(event.name || '我的健身小组', 10, '小组名')
       const groupId = crypto.randomBytes(16).toString('hex')
       return userTransaction(openid, async tx => {
         if ((await myGroups(openid)).length >= 6) throw new Error('最多创建/加入6个小组，请先退出一个')
@@ -173,7 +173,7 @@ function createService(db, storage) {
     if (action === 'importHistory' || action === 'updateMember' || action === 'updateGroupName') return db.runTransaction(async tx => {
       const g = await member(tx, event.groupId, openid)
       if (action === 'updateGroupName') {
-        const name = text(event.name, 20, '小组名')
+        const name = text(event.name, 10, '小组名')
         await tx.collection('groups').doc(event.groupId).update({ data: { name } })
         return { ok: true }
       }
@@ -184,7 +184,7 @@ function createService(db, storage) {
         if (field === 'color') {
           if (!PALETTE.includes(value)) throw new Error('颜色不合法')
           if (g.members.some(m => m.openid !== openid && m.color === value)) throw new Error('这个颜色已被其他成员使用')
-        } else if (field === 'nickname') text(value, 20, '昵称')
+        } else if (field === 'nickname') text(value, 10, '昵称')
         else if (field === 'avatar') {
           const path = typeof value === 'string' ? value.split('/') : []
           if (path.length !== 6 || path[0] !== 'cloud:' || path[1] !== '' || !path[2] ||

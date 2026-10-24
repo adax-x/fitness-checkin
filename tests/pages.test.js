@@ -12,7 +12,7 @@ function setup(file,call=async()=>({checkins:[],next:''}),saved={}) {
   }
   const api={call,showError:(err,msg)=>errors.push([err,msg])}
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file+'.js'),'utf8'),{
-    Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):api
+    Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):name.endsWith('/parts')?require('../utils/parts'):api
   })
   page.data=structuredClone(page.data)
   page.setData=function(data,callback){for(const [key,value]of Object.entries(data)){const parts=key.split('.');let obj=this.data;for(const p of parts.slice(0,-1))obj=obj[p];obj[parts.at(-1)]=value}if(callback)callback()}
@@ -248,4 +248,66 @@ test('month height follows four-to-six real weeks while year cards keep stable s
   page.setData({year:2020,month:8});page.refreshViews()
   assert.equal(page.data.calendarStageStyle,'height:352.000px;')
   assert.ok(page.data.yearGrid.every(m=>m.cells.length===42))
+})
+
+test('parts can be dragged without delete mode; drop persists order and preserves selection',async()=>{
+  const {page,wx}=setup('pages/index/index')
+  page.setData({partsList:[{name:'肩',selected:false},{name:'背',selected:true},{name:'腿',selected:false}],selectedParts:['背']})
+  page._partRects=['肩','背','腿'].map((name,i)=>({left:i*100,right:i*100+90,top:0,bottom:50,width:90,height:50,dataset:{part:name}}))
+  page.onPartTouchStart({touches:[{clientX:20,clientY:20,identifier:1}]})
+  await page.startPartDrag({currentTarget:{dataset:{part:'肩'}}})
+  assert.equal(page.data.draggingPart,'肩')
+  assert.equal(page.data.partsDeleteMode,false)
+  page.onPartTouchMove({touches:[{clientX:250,clientY:20,identifier:1}]})
+  page.onPartTouchEnd({changedTouches:[{clientX:250,clientY:20,identifier:1}]})
+  assert.deepEqual(plain(page.data.partsList.map(p=>p.name)),['背','腿','肩'])
+  assert.deepEqual(plain(wx.getStorageSync('customParts')),['背','腿','肩'])
+  assert.deepEqual(plain(page.data.selectedParts),['背'])
+  page.togglePart({currentTarget:{dataset:{part:'肩'}}})
+  assert.deepEqual(plain(page.data.selectedParts),['背'],'release must not select the dragged part')
+})
+test('canceling a drag restores order and does not save a half-finished gesture',async()=>{
+  const {page,wx}=setup('pages/index/index')
+  page.setData({partsList:[{name:'肩',selected:false},{name:'腿',selected:false}]})
+  page._partRects=['肩','腿'].map((name,i)=>({left:i*100,right:i*100+90,top:0,bottom:50,width:90,height:50,dataset:{part:name}}))
+  page.onPartTouchStart({touches:[{clientX:20,clientY:20,identifier:1}]})
+  await page.startPartDrag({currentTarget:{dataset:{part:'肩'}}})
+  page.onPartTouchMove({touches:[{clientX:150,clientY:20,identifier:1}]})
+  page.onPartTouchCancel()
+  assert.deepEqual(plain(page.data.partsList.map(p=>p.name)),['肩','腿'])
+  assert.equal(page.data.draggingPart,'')
+  assert.equal(wx.getStorageSync('customParts'),undefined)
+})
+test('delete mode disables drag and removes the part from both order and selection',async()=>{
+  const {page,wx}=setup('pages/index/index')
+  page.setData({partsList:[{name:'肩',selected:true},{name:'腿',selected:false}],selectedParts:['肩']})
+  page.toggleDeleteParts()
+  page.onPartTouchStart({touches:[{clientX:20,clientY:20,identifier:1}]})
+  await page.startPartDrag({currentTarget:{dataset:{part:'肩'}}})
+  assert.equal(page.data.draggingPart,'')
+  page.removePart({currentTarget:{dataset:{part:'肩'}}})
+  assert.deepEqual(plain(wx.getStorageSync('customParts')),['腿'])
+  assert.deepEqual(plain(page.data.selectedParts),[])
+})
+test('invite copy uses the six-digit code and native success/failure feedback',()=>{
+  const {page,wx,notices}=setup('pages/group/group')
+  let request
+  wx.setClipboardData=x=>request=x
+  page.setData({group:{inviteCode:'654321'}})
+  page.copyInviteCode()
+  assert.equal(request.data,'654321')
+  request.success();assert.equal(notices.at(-1).title,'已复制到粘贴板')
+  request.fail();assert.equal(notices.at(-1).title,'复制失败，请重试')
+  request=undefined;page.setData({group:{}})
+  page.copyInviteCode();assert.equal(request,undefined)
+})
+test('all name forms reject more than ten characters before making cloud mutations',async()=>{
+  let calls=0
+  const {page,notices}=setup('pages/group/group',async()=>{calls++;return {}})
+  page.setData({newGroupName:'12345678901',groupNameInput:'12345678901'})
+  await page.confirmCreate()
+  await page.confirmGroupName()
+  await page.onNicknameInput({detail:{value:'12345678901'}})
+  assert.equal(calls,0)
+  assert.equal(notices.length,3)
 })

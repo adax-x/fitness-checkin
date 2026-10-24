@@ -142,8 +142,10 @@ Page({
   onGroupNameInput: function (e) { this.setData({ newGroupName: e.detail.value }) },
   confirmCreate: function () {
     var that = this
+    var name = (this.data.newGroupName || '').trim() || '我的健身小组'
+    if (name.length > 10) { wx.showToast({ title: '名字最多10个字符', icon: 'none' }); return }
     return this.runAction(async function () {
-      var result = await api.call('create', { name: (that.data.newGroupName || '').trim() || '我的健身小组' })
+      var result = await api.call('create', { name: name })
       that.setData({ showCreateModal: false, showSwitchModal: false })
       that.applyGroup(result.group, result.openid)
       wx.setStorageSync('activeGroupId', result.groupId)
@@ -251,6 +253,15 @@ Page({
   closeMemberModal: function () { this.setData({ showMemberModal: false }) },
   openSwitchModal: function () { this.refreshMyGroupsList(); this.setData({ showSwitchModal: true }) },
   closeSwitchModal: function () { this.setData({ showSwitchModal: false }) },
+  copyInviteCode: function () {
+    var code = String(this.data.group.inviteCode || '')
+    if (!/^\d{6}$/.test(code)) { wx.showToast({ title: '邀请码尚未加载完成', icon: 'none' }); return }
+    wx.setClipboardData({
+      data: code,
+      success: function () { wx.showToast({ title: '已复制到粘贴板', icon: 'success' }) },
+      fail: function () { wx.showToast({ title: '复制失败，请重试', icon: 'none' }) }
+    })
+  },
   openInviteModal: function () { this.setData({ showInviteModal: true }) },
   closeInviteModal: function () { this.setData({ showInviteModal: false }) },
   switchGroup: function (e) {
@@ -288,6 +299,7 @@ Page({
   },
 
   updateProfile: function (field, value) {
+    if (field === 'nickname' && (!value.trim() || value.trim().length > 10)) { wx.showToast({ title: '名字需为1至10个字符', icon: 'none' }); return }
     var that = this, groupId = this.data.group._id
     return this.runAction(async function () {
       await api.call('updateMember', { groupId: groupId, field: field, value: value })
@@ -321,7 +333,7 @@ Page({
   onGroupNameEditInput: function (e) { this.setData({ groupNameInput: e.detail.value }) },
   confirmGroupName: function () {
     var that = this, groupId = this.data.group._id, name = (this.data.groupNameInput || '').trim()
-    if (!name) { wx.showToast({ title: '请输入小组名', icon: 'none' }); return }
+    if (!name || name.length > 10) { wx.showToast({ title: '名字需为1至10个字符', icon: 'none' }); return }
     return this.runAction(async function () {
       await api.call('updateGroupName', { groupId: groupId, name: name })
       that.setData({ showRenameModal: false })

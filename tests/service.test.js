@@ -51,8 +51,8 @@ test('concurrent create/join honors the six-group user limit',async()=>{
 })
 test('concurrent profile updates retain both users changes; conflicting colors are rejected',async()=>{
   const {db,run}=setup([member('owner'),member('friend',PALETTE[1])])
-  await Promise.all(['owner','friend'].map(id=>run({action:'updateMember',groupId:'g',field:'nickname',value:id+' name'},id)))
-  assert.deepEqual(db.table('groups').get('g').members.map(m=>m.nickname),['owner name','friend name'])
+  await Promise.all(['owner','friend'].map(id=>run({action:'updateMember',groupId:'g',field:'nickname',value:id+'名'},id)))
+  assert.deepEqual(db.table('groups').get('g').members.map(m=>m.nickname),['owner名','friend名'])
   await assert.rejects(run({action:'updateMember',groupId:'g',field:'color',value:PALETTE[1]},'owner'),/已被其他成员使用/)
 })
 test('idempotent checkins, cancellation and reset are reflected in every group',async()=>{
@@ -177,4 +177,14 @@ test('legacy synchronization cannot forge or remove shared records',async()=>{
   assert.equal(db.table('checkins').size,0)
   assert.equal(db.table('group_checkins').size,0)
   assert.deepEqual((await list(run)).checkins,{})
+})
+
+test('server enforces the ten-character cap for group names and nicknames',async()=>{
+  const {run}=setup()
+  for(const event of [
+    {action:'create',name:'12345678901'},
+    {action:'updateGroupName',groupId:'g',name:'12345678901'},
+    {action:'updateMember',groupId:'g',field:'nickname',value:'12345678901'}
+  ])await assert.rejects(run(event,'owner'),/不合法/)
+  await run({action:'updateGroupName',groupId:'g',name:'1234567890'},'owner')
 })

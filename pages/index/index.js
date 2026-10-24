@@ -1,6 +1,7 @@
 const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
 const api = require('../../utils/api')
 const { calendarLayout } = require('../../utils/calendar-layout')
+const { reorderParts, partAtPoint } = require('../../utils/parts')
 const DEFAULT_PARTS = ['肩背', '臀腿', '有氧', '胸', '背', '肩', '手臂', '腿', '核心']
 
 const THEMES = {
@@ -25,7 +26,9 @@ Page({
     checkins: {},
     selectedParts: [],
     partsList: [],
-    partsEditable: false,
+    partsDeleteMode: false,
+    draggingPart: '',
+    dragPartStyle: '',
     calendar: [],
     yearGrid: [],
     viewMode: 'month',
@@ -70,6 +73,7 @@ Page({
   },
 
   onHide: function () {
+    this.onPartTouchCancel()
     this.finishCalendarTransition()
     this._calendarTouch = null
     this._loadRequest = (this._loadRequest || 0) + 1
@@ -82,6 +86,8 @@ Page({
   },
 
   onUnload: function () {
+    this._partDrag = null
+    this._partTouch = null
     this._calendarDisposed = true
     if (this._calendarTimer) clearTimeout(this._calendarTimer)
     this._loadRequest = (this._loadRequest || 0) + 1
@@ -238,6 +244,7 @@ Page({
   },
 
   togglePart: function (e) {
+    if (this._partDrag || this.data.partsDeleteMode || Date.now() < (this._suppressPartTapUntil || 0)) return
     var name = e.currentTarget.dataset.part
     var partsList = this.data.partsList.map(function (p) { return { name: p.name, selected: p.selected } })
     var idx = -1
@@ -339,8 +346,88 @@ Page({
   },
 
   // ===== 部位自定义 =====
-  toggleEditParts: function () {
-    this.setData({ partsEditable: !this.data.partsEditable })
+  toggleDeleteParts: function () {
+    this.endPartDrag(true)
+    this.setData({ partsDeleteMode: !this.data.partsDeleteMode })
+  },
+
+  measureParts: function () {
+    var that = this
+    if (!wx.createSelectorQuery) return Promise.resolve(this._partRects || [])
+    return new Promise(function (resolve) {
+      wx.createSelectorQuery().in(that).selectAll('.part-wrap').boundingClientRect(function (rects) {
+        that._partRects = rects || []
+        resolve(that._partRects)
+      }).exec()
+    })
+  },
+  onPartTouchStart: function (e) {
+    if (!e.touches || e.touches.length !== 1) return
+    this._partTouch = e.touches[0]
+    this.measureParts()
+  },
+  startPartDrag: async function (e) {
+    if (this.data.partsDeleteMode || !this._partTouch) return
+    var name = e.currentTarget.dataset.part
+    var rects = await this.measureParts()
+    if (!this._partTouch || this.data.partsDeleteMode || this._calendarDisposed) return
+    var rect = rects.find(function (r) { return r.dataset.part === name })
+    if (!rect) return
+    this._partDrag = {
+      name: name, original: this.data.partsList.slice(), rect: rect, id: this._partTouch.identifier,
+      offsetX: this._partTouch.clientX - rect.left, offsetY: this._partTouch.clientY - rect.top
+    }
+    this._suppressPartTapUntil = Date.now() + 400
+    this.setData({ draggingPart: name, dragPartStyle: 'left:' + rect.left + 'px;top:' + rect.top +
+      'px;width:' + rect.width + 'px;height:' + rect.height + 'px;' })
+  },
+  onPartTouchMove: function (e) {
+    if (!e.touches || e.touches.length !== 1) { this.onPartTouchCancel(); return }
+    var touch = e.touches[0]
+    this._partTouch = touch
+    if (this._partDrag) this.updatePartDrag(touch, false)
+  },
+  updatePartDrag: function (touch, force) {
+    var drag = this._partDrag
+    if (!drag || touch.identifier !== drag.id) return
+    var now = Date.now()
+    if (!force && now - (this._partDragFrame || 0) < 16) return
+    this._partDragFrame = now
+    this.setData({ dragPartStyle: 'left:' + (touch.clientX - drag.offsetX) + 'px;top:' +
+      (touch.clientY - drag.offsetY) + 'px;width:' + drag.rect.width + 'px;height:' + drag.rect.height + 'px;' })
+    if (this._partReorderPending) return
+    var target = partAtPoint(this._partRects || [], touch.clientX, touch.clientY)
+    if (!target || target.dataset.part === drag.name) return
+    var list = this.data.partsList
+    var from = list.findIndex(function (p) { return p.name === drag.name })
+    var to = list.findIndex(function (p) { return p.name === target.dataset.part })
+    var next = reorderParts(list, from, to)
+    if (next === list) return
+    var that = this
+    this._partReorderPending = true
+    this.setData({ partsList: next }, function () {
+      that.measureParts().finally(function () { that._partReorderPending = false })
+    })
+  },
+  onPartTouchEnd: function (e) {
+    if (this._partDrag && e.changedTouches && e.changedTouches[0]) this.updatePartDrag(e.changedTouches[0], true)
+    this.endPartDrag(false)
+    this._partTouch = null
+  },
+  onPartTouchCancel: function () {
+    this.endPartDrag(true)
+    this._partTouch = null
+  },
+  endPartDrag: function (cancel) {
+    var drag = this._partDrag
+    if (!drag) return
+    var list = cancel ? drag.original : this.data.partsList
+    this._partDrag = null
+    this._partReorderPending = false
+    this._suppressPartTapUntil = Date.now() + 400
+    if (!cancel) wx.setStorageSync('customParts', list.map(function (p) { return p.name }))
+    this.setData({ partsList: list, draggingPart: '', dragPartStyle: '',
+      selectedParts: list.filter(function (p) { return p.selected }).map(function (p) { return p.name }) })
   },
 
   removePart: function (e) {
@@ -349,23 +436,6 @@ Page({
     wx.setStorageSync('customParts', partsList.map(function (p) { return p.name }))
     var selectedParts = this.data.selectedParts.filter(function (s) { return s !== name })
     this.setData({ partsList: partsList, selectedParts: selectedParts })
-  },
-
-  // 部位排序：上移/下移
-  movePart: function (e) {
-    var dir = e.currentTarget.dataset.dir
-    var name = e.currentTarget.dataset.part
-    var partsList = this.data.partsList.slice()
-    var idx = -1
-    for (var i = 0; i < partsList.length; i++) { if (partsList[i].name === name) { idx = i; break } }
-    if (idx < 0) return
-    var target = dir === 'up' ? idx - 1 : idx + 1
-    if (target < 0 || target >= partsList.length) return
-    var tmp = partsList[idx]
-    partsList[idx] = partsList[target]
-    partsList[target] = tmp
-    wx.setStorageSync('customParts', partsList.map(function (p) { return p.name }))
-    this.setData({ partsList: partsList })
   },
 
   // 自定义添加部位弹窗
@@ -411,7 +481,7 @@ Page({
           wx.removeStorageSync('themeKey')
           that.setData({
             checkins: {}, partsList: DEFAULT_PARTS.map(function (n) { return { name: n, selected: false } }),
-            selectedParts: [], themeKey: 'green', theme: THEMES.green, partsEditable: false,
+            selectedParts: [], themeKey: 'green', theme: THEMES.green, partsDeleteMode: false,
             showPartModal: false, showAddPartModal: false
           })
           wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES.green.deep })

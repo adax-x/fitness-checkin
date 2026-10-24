@@ -19,6 +19,9 @@ function createClient(runtime) {
     return cached
   }
   async function call(action, data) {
+    data = data || {}
+    var name = action === 'create' || action === 'updateGroupName' ? data.name : action === 'updateMember' && data.field === 'nickname' ? data.value : undefined
+    if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 10)) throw new Error('名字需为1至10个字符')
     var identity = await backend()
     if (action === 'whoami') return identity
     var result

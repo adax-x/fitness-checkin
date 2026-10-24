@@ -5,7 +5,7 @@
     <view class="empty-desc">创建一个小组，或输入好友的6位邀请码加入</view>
     <view class="empty-btn" bindtap="openCreateModal">创建我的小组</view>
     <view class="divider"><view class="divider-line"></view><view class="divider-text">或</view><view class="divider-line"></view></view>
-    <input class="code-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
+    <input class="capsule-input code-input invite-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
     <view class="empty-btn join" bindtap="joinByCode">加入小组</view>
   </view>
 
@@ -73,7 +73,7 @@
     <image wx:if="{{myAvatar}}" src="{{myAvatar}}" class="modal-avatar" mode="aspectFill"></image>
     <view wx:else class="modal-avatar modal-avatar-fallback">选头像</view>
   </button>
-  <input type="nickname" class="modal-nickname" placeholder="点此设置昵称" value="{{myNickname}}" bindblur="onNicknameInput" maxlength="20" />
+  <input type="nickname" class="capsule-input" placeholder="点此设置昵称" value="{{myNickname}}" bindblur="onNicknameInput" maxlength="10" />
   <view class="color-label">我的小组颜色</view>
   <view class="color-row">
     <view wx:for="{{colorPalette}}" wx:key="*this"
@@ -86,45 +86,46 @@
 
 <!-- 邀请弹窗 -->
 <view class="modal-mask" wx:if="{{showInviteModal}}" bindtap="closeInviteModal"></view>
-<view class="modal" wx:if="{{showInviteModal}}">
+<view class="modal invite-modal" wx:if="{{showInviteModal}}">
   <view class="modal-title">邀请好友</view>
-
+  <view class="invite-label">邀请码</view>
+  <view class="invite-code-panel">
+    <view class="invite-code-big" style="color:{{myColor}};" bindtap="copyInviteCode" aria-role="button" aria-label="复制邀请码">{{group.inviteCode || '------'}}</view>
+    <view class="copy-hint">点击邀请码复制</view>
+  </view>
   <button class="modal-btn-primary" open-type="share" style="background:{{myColor}};">直接分享给微信好友</button>
-
-  <view class="invite-code-big" style="color:{{myColor}};">{{group.inviteCode || '------'}}</view>
-
   <view class="modal-btn-ghost" bindtap="closeInviteModal">完成</view>
 </view>
 
 <!-- 管理小组弹窗 -->
 <view class="modal-mask" wx:if="{{showSwitchModal}}" bindtap="closeSwitchModal"></view>
-<view class="modal" wx:if="{{showSwitchModal}}">
-  <view class="modal-title">我的小组（{{myGroupsList.length}}/6）</view>
-
+<view class="modal manage-modal" wx:if="{{showSwitchModal}}">
+  <view class="modal-title">管理小组</view>
+  <view class="modal-desc">已加入 {{myGroupsList.length}} / 6 个小组</view>
   <view class="switch-list">
-    <block wx:for="{{myGroupsList}}" wx:key="_id">
-      <view class="switch-item-wrap">
-        <view class="switch-item {{item._id === group._id ? 'on' : ''}}" data-id="{{item._id}}" bindtap="switchGroup"
-              style="{{item._id === group._id ? 'border-color:'+myColor+';background:'+myColor+'15;' : ''}}">
+    <view wx:for="{{myGroupsList}}" wx:key="_id" class="switch-item-wrap">
+      <view class="switch-item {{item._id === group._id ? 'on' : ''}}" data-id="{{item._id}}" bindtap="switchGroup"
+            style="{{item._id === group._id ? 'border-color:'+myColor+';background:'+myColor+'10;' : ''}}">
+        <view class="switch-item-head">
           <view class="switch-item-name">{{item.name}}</view>
-          <view class="switch-item-info">{{item.members.length}}人 · {{item._id === group._id ? '当前' : '点击切换'}}</view>
+          <text wx:if="{{item._id === group._id}}" class="current-badge" style="color:{{myColor}};">当前</text>
         </view>
-        <view class="switch-delete" data-id="{{item._id}}" catchtap="deleteGroup">删除</view>
+        <view class="switch-item-info">{{item.members.length}} 位成员{{item._id === group._id ? '' : ' · 点击切换'}}</view>
       </view>
-    </block>
-    <view wx:if="{{myGroupsList.length === 0}}" class="switch-empty">还没有小组，点下面按钮创建</view>
+      <view class="switch-delete" data-id="{{item._id}}" catchtap="deleteGroup">删除</view>
+    </view>
+    <view wx:if="{{myGroupsList.length === 0}}" class="switch-empty">还没有小组，创建一个吧</view>
   </view>
-
   <view class="switch-section">
     <view class="switch-label">新建小组</view>
     <view class="modal-btn-ghost" bindtap="openCreateModal">+ 创建新小组</view>
   </view>
-
   <view class="switch-section">
     <view class="switch-label">用邀请码加入</view>
-    <input class="switch-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
-    <view class="modal-btn-primary" bindtap="joinByCode" style="margin-top:16rpx;background:{{myColor}};">加入小组</view>
+    <input class="capsule-input invite-input" type="number" maxlength="6" placeholder="输入6位邀请码" value="{{inviteCodeInput}}" bindinput="onInviteCodeInput" />
+    <view class="modal-btn-primary" bindtap="joinByCode" style="background:{{myColor}};">加入小组</view>
   </view>
+  <view class="modal-btn-ghost" bindtap="closeSwitchModal">完成</view>
 </view>
 
 <!-- 创建小组弹窗 -->
@@ -132,7 +133,7 @@
 <view class="modal" wx:if="{{showCreateModal}}">
   <view class="modal-title">新建小组</view>
   <view class="modal-desc">给小组起个名字</view>
-  <input class="modal-nickname" placeholder="例如：健身搭子群" value="{{newGroupName}}" bindinput="onGroupNameInput" maxlength="20" />
+  <input class="capsule-input" placeholder="例如：健身搭子群" value="{{newGroupName}}" bindinput="onGroupNameInput" maxlength="10" />
   <view class="modal-btn-primary" bindtap="confirmCreate" style="background:{{myColor}};">创建</view>
   <view class="modal-btn-ghost" bindtap="closeCreateModal">取消</view>
 </view>
@@ -142,7 +143,7 @@
 <view class="modal" wx:if="{{showRenameModal}}">
   <view class="modal-title">修改小组名</view>
   <view class="modal-desc">所有成员都会看到新名字</view>
-  <input class="modal-nickname" value="{{groupNameInput}}" bindinput="onGroupNameEditInput" maxlength="20" focus="{{true}}" />
+  <input class="capsule-input" value="{{groupNameInput}}" bindinput="onGroupNameEditInput" maxlength="10" focus="{{true}}" />
   <view class="modal-btn-primary" bindtap="confirmGroupName" style="background:{{myColor}};">保存</view>
   <view class="modal-btn-ghost" bindtap="closeRenameModal">取消</view>
 </view>

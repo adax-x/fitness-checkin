@@ -1,3 +1,4 @@
+<page-meta page-style="{{draggingPart ? 'overflow:hidden;' : ''}}"></page-meta>
 <view class="container" style="background:{{theme.soft}};">
   <view class="summary" style="background:{{theme.deep}};" bindtap="showPartDetail" data-range="all">
     <view class="summary-num">{{stats.total}} 天</view>
@@ -69,25 +70,26 @@
       </view>
     </view>
 
+    <view class="parts-heading"><text class="parts-label">训练部位</text><text class="parts-hint">长按拖动排序</text></view>
     <view class="parts-bar">
-      <view class="parts-label">部位</view>
-      <view wx:for="{{partsList}}" wx:key="name" class="part-wrap">
+      <view wx:for="{{partsList}}" wx:key="name" class="part-wrap {{draggingPart === item.name ? 'is-dragging' : ''}}"
+            data-part="{{item.name}}" bindtouchstart="onPartTouchStart" bindtouchmove="onPartTouchMove"
+            bindtouchend="onPartTouchEnd" bindtouchcancel="onPartTouchCancel" bindlongpress="startPartDrag">
         <view class="part-btn {{item.selected ? 'on' : ''}}"
               style="{{item.selected ? 'background:'+theme.main+';border-color:'+theme.main+';' : ''}}"
               data-part="{{item.name}}" bindtap="togglePart">{{item.name}}</view>
-        <view wx:if="{{partsEditable}}" class="part-sort">
-          <view class="sort-btn" data-dir="up" data-part="{{item.name}}" bindtap="movePart">↑</view>
-          <view class="sort-btn" data-dir="down" data-part="{{item.name}}" bindtap="movePart">↓</view>
-        </view>
-        <view wx:if="{{partsEditable}}" class="part-del" data-part="{{item.name}}" bindtap="removePart">×</view>
+        <view wx:if="{{partsDeleteMode}}" class="part-del" data-part="{{item.name}}" catchtap="removePart" aria-role="button" aria-label="删除{{item.name}}">×</view>
       </view>
-      <view class="part-btn add" bindtap="openAddPartModal">+ 添加</view>
-      <view class="part-btn edit" bindtap="toggleEditParts">{{partsEditable ? '完成' : '编辑'}}</view>
     </view>
+    <view class="parts-actions">
+      <view class="part-btn add" bindtap="openAddPartModal">+ 添加</view>
+      <view class="part-btn delete {{partsDeleteMode ? 'active' : ''}}" bindtap="toggleDeleteParts">{{partsDeleteMode ? '完成' : '删除'}}</view>
+    </view>
+    <view wx:if="{{draggingPart}}" class="part-drag-ghost" style="{{dragPartStyle}}background:{{theme.main}};">{{draggingPart}}</view>
     <view class="tip">可多选部位（最多3个），再点日期打卡；点已打卡日期可取消</view>
   </view>
 
-  <view class="reset-btn" bindtap="resetAll">重置所有数据</view>
+  <view class="reset-row"><text class="reset-link" bindtap="resetAll">重置所有数据</text></view>
   <view class="foot">数据保存在微信云端，打卡记录同一微信账号跨设备同步；主题和部位设置保存在本机</view>
 
   <!-- 部位统计弹层 -->
@@ -110,8 +112,7 @@
   <view class="modal-mask" wx:if="{{showAddPartModal}}" bindtap="closeAddPartModal"></view>
   <view class="modal" wx:if="{{showAddPartModal}}">
     <view class="modal-title" style="color:{{theme.deep}};">添加部位</view>
-    <view class="modal-desc">给自己的训练起个名字</view>
-    <input class="custom-input" placeholder="例如：瑜伽、跳绳、爬山" value="{{newPartName}}" bindinput="onNewPartInput" maxlength="10" />
+    <input class="capsule-input" placeholder="例如：瑜伽、跳绳、爬山" value="{{newPartName}}" bindinput="onNewPartInput" maxlength="10" />
     <view class="modal-close" bindtap="confirmAddPart">添加</view>
     <view class="modal-close cancel" bindtap="closeAddPartModal">取消</view>
   </view>

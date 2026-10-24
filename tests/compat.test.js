@@ -109,3 +109,10 @@ test('identity failure does not make unauthenticated database queries or cache t
   await assert.rejects(client.call('listPersonal',{}),/network/)
   assert.deepEqual(calls.map(c=>c.action),['whoami','whoami'])
 })
+
+test('the ten-character name cap also protects the still-deployed legacy API',async()=>{
+  const {client,calls}=deployedFixture()
+  await assert.rejects(client.call('create',{name:'12345678901'}),/10/)
+  await assert.rejects(client.call('updateMember',{groupId:'g',field:'nickname',value:'12345678901'}),/10/)
+  assert.equal(calls.length,0)
+})
