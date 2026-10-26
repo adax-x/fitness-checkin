@@ -12,7 +12,7 @@ function setup(file,call=async()=>({checkins:[],next:''}),saved={}) {
   }
   const api={call,showError:(err,msg)=>errors.push([err,msg])}
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file+'.js'),'utf8'),{
-    Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):name.endsWith('/parts')?require('../utils/parts'):api
+    Page:p=>page=p,wx,console,setTimeout,clearTimeout,require:name=>name.endsWith('/date')?date:name.endsWith('/calendar-layout')?require('../utils/calendar-layout'):name.endsWith('/parts')?require('../utils/parts'):name.endsWith('/color')?require('../utils/color'):name.endsWith('/group-calendar')?require('../utils/group-calendar'):api
   })
   page.data=structuredClone(page.data)
   page.setData=function(data,callback){for(const [key,value]of Object.entries(data)){const parts=key.match(/[^.[\]]+/g);let obj=this.data;for(const p of parts.slice(0,-1))obj=obj[p];obj[parts.at(-1)]=value}if(callback)callback()}
@@ -344,4 +344,66 @@ test('failed optimistic save restores the date while preserving another successf
   assert.ok(page.data.checkins['2025-01-02'])
   assert.equal(Object.keys(page.data.pendingDates).length,0)
   assert.equal(errors.length,1)
+})
+
+
+test('group colors follow displayed avatars despite shuffled and duplicate checkins',()=>{
+  const {page}=setup('pages/group/group')
+  const g=group('g');g.members=[{openid:'friend',color:'#2979FF'},{openid:'me',color:'#00C853'},{openid:'third',color:'#FF1744'},{openid:'fourth',color:'#FFAB00'}]
+  page.applyGroup(g,'me');page.setData({year:2025,month:1,groupCheckins:{'2025-01-01':['third','friend','me','friend','gone'],'2025-01-02':['fourth','third','me','friend']}});page.renderCalendar()
+  assert.deepEqual(plain(page.data.group.members.map(m=>m.openid)),['me','friend','third','fourth'])
+  const three=page.data.calendar.find(c=>c.date==='2025-01-01').cellStyle
+  assert.equal(three,'background:conic-gradient(from 0deg at 50% 50%,#00C853 0deg 120deg,#2979FF 120deg 240deg,#FF1744 240deg 360deg);')
+  const four=page.data.calendar.find(c=>c.date==='2025-01-02').cellStyle
+  assert.equal(four,'background:linear-gradient(to right,#00C853 50%,#2979FF 50%) top/100% 50% no-repeat,linear-gradient(to right,#FF1744 50%,#FFAB00 50%) bottom/100% 50% no-repeat;')
+})
+
+test('occupied group colors warn before any saving indicator or network mutation',async()=>{
+  let calls=0,loading=0
+  const {page,notices,wx}=setup('pages/group/group',async()=>{calls++;return {}})
+  wx.showLoading=()=>loading++
+  const g=group('g');g.members.push({openid:'friend',color:'#aabbcc'})
+  page.applyGroup(g,'me');page.openColorWheel()
+  await page.chooseColor({currentTarget:{dataset:{color:'#AABBCC'}}})
+  await page.confirmWheelColor({detail:{color:'#aabbcc'}})
+  assert.equal(calls,0);assert.equal(loading,0)
+  assert.equal(notices.length,2);assert.ok(notices.every(n=>n.title==='主题颜色已被选择'))
+  assert.equal(page.data.myColor,'#00C853');assert.equal(page.data.showColorWheel,true);assert.equal(page.data.colorSaving,false)
+})
+
+test('personal color wheel saves locally, survives reload and cancels without a change',()=>{
+  let calls=0;const saved={}
+  const {page}=setup('pages/index/index',async()=>{calls++;return {}},saved)
+  page.openColorWheel();page.closeColorWheel();assert.equal(saved.themeKey,undefined)
+  page.confirmWheelColor({detail:{color:'#a37fd9'}})
+  assert.equal(page.data.theme.main,'#A37FD9');assert.equal(page.data.themeKey,'custom')
+  assert.equal(page.data.showColorWheel,false);assert.equal(calls,0)
+  const again=setup('pages/index/index',undefined,saved).page
+  assert.equal(again.data.theme.main,'#A37FD9')
+  again.switchTheme({currentTarget:{dataset:{key:'green'}}});assert.equal(saved.themeKey,'green')
+  assert.equal(setup('pages/index/index',undefined,{themeKey:'custom',customThemeColor:'broken'}).page.data.themeKey,'green')
+})
+
+test('wheel previews hue saturation and brightness without saving, rejects occupied confirm',()=>{
+  const color=require('../utils/color'),notices=[],events=[];let component
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../components/color-wheel/color-wheel.js'),'utf8'),{require:()=>color,Component:c=>component=c,wx:{showToast:n=>notices.push(n)}})
+  const c={...component.methods,data:structuredClone(component.data),properties:{color:'#00C853',occupied:['#ff0000'],busy:false},setData(d){Object.assign(this.data,d)},triggerEvent:(name,d)=>events.push({name,d})}
+  component.lifetimes.attached.call(c)
+  c._rect={left:10,top:20,width:200,height:200};c.pick({clientX:110,clientY:20});c.changeBrightness({detail:{value:100}})
+  assert.equal(c.data.draft,'#FF0000');assert.equal(c.data.taken,true)
+  c.confirm();assert.equal(events.length,0);assert.equal(notices[0].title,'主题颜色已被选择')
+  c.pick({clientX:110,clientY:120});assert.equal(c.data.draft,'#FFFFFF');assert.equal(events.length,0)
+  c.changeBrightness({detail:{value:50}});assert.equal(c.data.draft,'#808080')
+  c.confirm();assert.equal(events.length,1);assert.equal(events[0].d.color,'#808080')
+  c.properties.busy=true;c.close();c.confirm();assert.equal(events.length,1)
+})
+
+test('color conversions round trip arbitrary custom colors and keep theme text dark',()=>{
+  const {hexToHsv,hsvToHex,normalizeColor,customTheme,colorInk}=require('../utils/color')
+  for(const hex of ['#000000','#FFFFFF','#a37fd9','#00C853','#E3A01F','#123456']){
+    const h=hexToHsv(hex);assert.equal(hsvToHex(h.h,h.s,h.v),hex.toUpperCase())
+    assert.equal(customTheme(hex).main,hex.toUpperCase())
+  }
+  assert.equal(normalizeColor('red'), '');assert.equal(normalizeColor('#fff'), '')
+  assert.equal(colorInk('#FFFFFF'),'#14362A');assert.equal(colorInk('#000000'),'#FFFFFF')
 })

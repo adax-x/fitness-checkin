@@ -7,7 +7,7 @@
 
   <view class="stats">
     <view class="stat" bindtap="showPartDetail" data-range="month">
-      <view class="num" style="color:{{theme.main}};">{{stats.month}}</view>
+      <view class="num" style="color:{{themeKey === 'custom' ? theme.deep : theme.main}};">{{stats.month}}</view>
       <view class="label">所选月</view>
     </view>
     <view class="stat">
@@ -26,6 +26,7 @@
           class="theme-dot {{themeKey===item.key?'on':''}}"
           style="background:{{item.deep}};"
           data-key="{{item.key}}" bindtap="switchTheme"></view>
+    <view class="wheel-entry theme-wheel {{themeKey === 'custom' ? 'on' : ''}}" bindtap="openColorWheel" aria-role="button" aria-label="圆形色轮选色"><view class="wheel-icon"></view></view>
   </view>
 
   <view class="panel">
@@ -65,7 +66,7 @@
             <view wx:if="{{m.isCurrent && c.isChecked && c.parts.length > 0}}" class="cell-parts">
               <text wx:for="{{c.parts}}" wx:for-item="p" wx:key="*this" class="pt" style="color:{{theme.deep}};">{{p}}</text>
             </view>
-            <view wx:elif="{{m.isCurrent && c.isChecked}}" class="tick" style="background:{{theme.main}};">✓</view>
+            <view wx:elif="{{m.isCurrent && c.isChecked}}" class="tick" style="background:{{theme.main}};color:{{theme.ink || '#FFFFFF'}};">✓</view>
           </view>
         </view>
       </view>
@@ -77,7 +78,7 @@
             data-part="{{item.name}}" bindtouchstart="onPartTouchStart" bindtouchmove="onPartTouchMove"
             bindtouchend="onPartTouchEnd" bindtouchcancel="onPartTouchCancel" bindlongpress="startPartDrag">
         <view class="part-btn {{item.selected ? 'on' : ''}}"
-              style="{{item.selected ? 'background:'+theme.main+';border-color:'+theme.main+';' : ''}}"
+              style="{{item.selected ? 'background:'+theme.main+';border-color:'+(themeKey === 'custom' ? theme.deep : theme.main)+';color:'+(theme.ink || '#FFFFFF')+';' : ''}}"
               data-part="{{item.name}}" bindtap="togglePart">{{item.name}}</view>
         <view wx:if="{{partsDeleteMode}}" class="part-del" data-part="{{item.name}}" catchtap="removePart" aria-role="button" aria-label="删除{{item.name}}">×</view>
       </view>
@@ -86,7 +87,7 @@
       <view class="part-btn add" bindtap="openAddPartModal">+ 添加</view>
       <view class="part-btn delete {{partsDeleteMode ? 'active' : ''}}" bindtap="toggleDeleteParts">{{partsDeleteMode ? '完成' : '删除'}}</view>
     </view>
-    <view wx:if="{{draggingPart}}" class="part-drag-ghost" style="{{dragPartStyle}}background:{{theme.main}};">{{draggingPart}}</view>
+    <view wx:if="{{draggingPart}}" class="part-drag-ghost" style="{{dragPartStyle}}background:{{theme.main}};color:{{theme.ink || '#FFFFFF'}};">{{draggingPart}}</view>
     <view class="tip">可多选部位（最多3个），再点日期打卡；点已打卡日期可取消</view>
   </view>
 
@@ -118,3 +119,5 @@
     <view class="modal-close cancel" bindtap="closeAddPartModal">取消</view>
   </view>
 </view>
+
+<color-wheel wx:if="{{showColorWheel}}" color="{{theme.main}}" title="个人主题颜色" bind:confirm="confirmWheelColor" bind:cancel="closeColorWheel" />

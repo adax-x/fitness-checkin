@@ -1,4 +1,6 @@
 {
-  "usingComponents": {},
+  "usingComponents": {
+    "color-wheel": "/components/color-wheel/color-wheel"
+  },
   "navigationBarTitleText": "健身打卡"
 }

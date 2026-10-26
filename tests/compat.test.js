@@ -5,7 +5,7 @@ function deployedFixture(options={}) {
   const db=new FakeDB(), calls=[],storage=new Map()
   let created=0,failSync=options.failSync||false
   const group={_id:'g',creator:'me',name:'Existing',members:[{openid:'me',color:'#00C853',avatar:'cloud://env/avatars/me/a.png'}]}
-  const supported=new Set(['whoami','myGroups','getAvatars','syncCheckin','importHistory','create','join','joinByCode','leaveGroup','listCheckins'])
+  const supported=new Set(['whoami','myGroups','getAvatars','syncCheckin','importHistory','create','join','joinByCode','leaveGroup','listCheckins','updateMember'])
   const runtime={
     getStorageSync:key=>structuredClone(storage.get(key)),
     setStorageSync:(key,value)=>storage.set(key,structuredClone(value)),
@@ -25,6 +25,7 @@ function deployedFixture(options={}) {
           if(options.failIdentity)throw Error('network')
           return {result:{openid:'me'}}
         }
+        if(data.action==='updateMember'){group.members.find(m=>m.openid==='me')[data.field]=data.value;return {result:{ok:true}}}
         if(data.action==='myGroups')return {result:{groups:[group]}}
         if(data.action==='getAvatars')return {result:{urlMap:Object.fromEntries(data.fileIDs.map(id=>[id,'https://example.test/avatar']))}}
         if(data.action==='syncCheckin'&&options.syncGate)await options.syncGate(data)
@@ -34,7 +35,7 @@ function deployedFixture(options={}) {
       }
     }
   }
-  return {db,calls,storage,runtime,client:createClient(runtime)}
+  return {db,calls,storage,runtime,group,client:createClient(runtime)}
 }
 test('the exact old whoami/myGroups contract supplies the missing identity without any new endpoint',async()=>{
   const {client,calls}=deployedFixture()
@@ -188,4 +189,16 @@ test('entering a group waits for an in-flight personal write before syncing and 
   write.resolve()
   await Promise.all([saving,reading])
   assert.ok(calls.findIndex(c=>c.action==='syncCheckin')<calls.findIndex(c=>c.action==='listCheckins'))
+})
+
+
+test('legacy custom colors validate and check current cloud membership before saving',async()=>{
+  const {client,calls,group}=deployedFixture()
+  group.members.push({openid:'friend',color:'#aabbcc'})
+  await assert.rejects(client.call('updateMember',{groupId:'g',field:'color',value:'#AABBCC'}),/已被其他成员使用/)
+  assert.equal(calls.filter(c=>c.action==='updateMember').length,0)
+  await assert.rejects(client.call('updateMember',{groupId:'g',field:'color',value:'red'}),/颜色不合法/)
+  await client.call('updateMember',{groupId:'g',field:'color',value:'#a37fd9'})
+  assert.equal(group.members[0].color,'#A37FD9')
+  assert.equal(calls.filter(c=>c.action==='updateMember').length,1)
 })

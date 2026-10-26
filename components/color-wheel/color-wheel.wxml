@@ -1,0 +1,17 @@
+<view class="picker-mask" catchtap="close" catchtouchmove="stop"></view>
+<view class="picker">
+  <view class="picker-title">{{title}}</view>
+  <view class="picker-desc">轻触或拖动色轮，调整你喜欢的颜色</view>
+  <view class="wheel-surface" catchtouchstart="start" catchtouchmove="move" catchtouchend="end" catchtouchcancel="cancelTouch">
+    <canvas type="2d" id="wheel" class="wheel-canvas"></canvas>
+    <view class="wheel-shade" style="opacity:{{shade}};"></view>
+    <view class="wheel-marker" style="left:{{markerX}}%;top:{{markerY}}%;background:{{draft}};"></view>
+  </view>
+  <view wx:if="{{canvasError}}" class="picker-warning">色轮加载失败，请关闭后重试</view>
+  <view class="brightness-label"><text>亮度</text><text>{{brightness}}%</text></view>
+  <slider min="0" max="100" value="{{brightness}}" activeColor="{{draft}}" backgroundColor="#E7EDE9" block-size="24" bindchanging="changeBrightness" bindchange="changeBrightness" disabled="{{busy}}" />
+  <view class="color-preview"><view class="preview-dot" style="background:{{draft}};"></view><text>{{draft}}</text></view>
+  <view wx:if="{{taken}}" class="picker-warning">主题颜色已被选择</view>
+  <button class="picker-confirm {{taken ? 'unavailable' : ''}}" bindtap="confirm" loading="{{busy}}" disabled="{{busy || canvasError}}">{{taken ? '主题颜色已被选择' : '使用这个颜色'}}</button>
+  <button class="picker-cancel" bindtap="close" disabled="{{busy}}">取消</button>
+</view>

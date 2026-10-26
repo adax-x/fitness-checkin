@@ -78,7 +78,11 @@
 }
 .g-cell.empty { background: transparent !important; }
 .g-cell.today { border: 4rpx solid #f7d046; }
-.g-day { font-size: 22rpx; font-weight: 700; color: rgba(255,255,255,.95); text-shadow: 0 0 4rpx rgba(0,0,0,.2); }
+/* A light date badge stays readable over any custom member color. */
+.g-day {
+  font-size: 22rpx; font-weight: 700; color: #14362A; background: rgba(255,255,255,.9);
+  border-radius: 999rpx; min-width: 28rpx; line-height: 30rpx; padding: 0 3rpx; text-align: center;
+}
 
 .king-banner {
   margin-top: 20rpx; padding: 16rpx; text-align: center;

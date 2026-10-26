@@ -2,6 +2,7 @@ const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
 const api = require('../../utils/api')
 const { calendarLayout } = require('../../utils/calendar-layout')
 const { reorderParts, partAtPoint } = require('../../utils/parts')
+const { normalizeColor, customTheme } = require('../../utils/color')
 const DEFAULT_PARTS = ['肩背', '臀腿', '有氧', '胸', '背', '肩', '手臂', '腿', '核心']
 
 const THEMES = {
@@ -12,6 +13,11 @@ const THEMES = {
   purple: { name: '香芋', deep: '#5B3A8C', main: '#8E6BF0', light: '#E6DBFA', border: '#B89FF0', soft: '#F6F1FE' }
 }
 const THEME_KEYS = Object.keys(THEMES)
+
+function savedTheme() {
+  var key = wx.getStorageSync('themeKey') || 'green', color = normalizeColor(wx.getStorageSync('customThemeColor'))
+  return key === 'custom' && color ? { key: key, theme: customTheme(color) } : { key: THEMES[key] ? key : 'green', theme: THEMES[key] || THEMES.green }
+}
 
 function getCustomParts() {
   var saved = wx.getStorageSync('customParts')
@@ -36,6 +42,7 @@ Page({
     viewAnimating: false,
     calendarStageStyle: '',
     stats: { total: 0, month: 0, week: 0, streak: 0 },
+    showColorWheel: false,
     themeKey: 'green',
     theme: THEMES.green,
     themeList: THEME_KEYS.map(function (k) { return { key: k, name: THEMES[k].name, deep: THEMES[k].deep } }),
@@ -48,15 +55,14 @@ Page({
 
   onLoad: function () {
     var now = new Date()
-    var savedTheme = wx.getStorageSync('themeKey') || 'green'
-    if (THEME_KEYS.indexOf(savedTheme) < 0) savedTheme = 'green'
+    var saved = savedTheme()
     var parts = getCustomParts()
     this.setData({
       year: now.getFullYear(),
       month: now.getMonth() + 1,
       today: fmt(now),
-      themeKey: savedTheme,
-      theme: THEMES[savedTheme],
+      themeKey: saved.key,
+      theme: saved.theme,
       partsList: parts.map(function (n) { return { name: n, selected: false } })
     })
     wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: this.data.theme.deep })
@@ -65,10 +71,9 @@ Page({
   },
 
   onShow: function () {
-    var saved = wx.getStorageSync('themeKey') || 'green'
-    if (THEME_KEYS.indexOf(saved) < 0) saved = 'green'
-    this.setData({ today: fmt(new Date()), themeKey: saved, theme: THEMES[saved] })
-    wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: THEMES[saved].deep })
+    var saved = savedTheme()
+    this.setData({ today: fmt(new Date()), themeKey: saved.key, theme: saved.theme })
+    wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: saved.theme.deep })
     this.refreshViews()
     this.loadCheckins()
   },
@@ -334,6 +339,17 @@ Page({
   prevMonth: function () { this.changePeriod(-1) },
   nextMonth: function () { this.changePeriod(1) },
 
+  openColorWheel: function () { this.setData({ showColorWheel: true }) },
+  closeColorWheel: function () { this.setData({ showColorWheel: false }) },
+  confirmWheelColor: function (e) {
+    var color = normalizeColor(e.detail.color)
+    if (!color) return
+    var theme = customTheme(color)
+    wx.setStorageSync('customThemeColor', color)
+    wx.setStorageSync('themeKey', 'custom')
+    this.setData({ themeKey: 'custom', theme: theme, showColorWheel: false })
+    wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: theme.deep })
+  },
   switchTheme: function (e) {
     var key = e.currentTarget.dataset.key
     if (THEME_KEYS.indexOf(key) < 0) return
@@ -503,6 +519,7 @@ Page({
           await api.call('resetPersonal')
           wx.removeStorageSync('customParts')
           wx.removeStorageSync('themeKey')
+          wx.removeStorageSync('customThemeColor')
           that.setData({
             checkins: {}, partsList: DEFAULT_PARTS.map(function (n) { return { name: n, selected: false } }),
             selectedParts: [], themeKey: 'green', theme: THEMES.green, partsDeleteMode: false,

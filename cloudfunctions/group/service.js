@@ -182,8 +182,8 @@ function createService(db, storage) {
       else {
         const { field, value } = event
         if (field === 'color') {
-          if (!PALETTE.includes(value)) throw new Error('颜色不合法')
-          if (g.members.some(m => m.openid !== openid && m.color === value)) throw new Error('这个颜色已被其他成员使用')
+          if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error('颜色不合法')
+          if (g.members.some(m => m.openid !== openid && (m.color || '').toUpperCase() === value.toUpperCase())) throw new Error('这个颜色已被其他成员使用')
         } else if (field === 'nickname') text(value, 10, '昵称')
         else if (field === 'avatar') {
           const path = typeof value === 'string' ? value.split('/') : []

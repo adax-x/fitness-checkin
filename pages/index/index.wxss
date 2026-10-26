@@ -154,3 +154,7 @@
 .save-indicator { position: absolute; right: 6rpx; top: 6rpx; width: 10rpx; height: 10rpx; border-radius: 50%; animation: saving-pulse 800ms ease-in-out infinite; }
 .year-mode .save-indicator { display: none; }
 @keyframes saving-pulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+
+.theme-wheel { flex-shrink:0;width:46rpx;height:46rpx;margin:0;padding:0;background:transparent; }
+
+.theme-wheel.on { box-shadow:0 0 0 3rpx #14362A; }

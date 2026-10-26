@@ -1,22 +1,16 @@
 const { pad, fmt, shiftMonth, monthCells } = require('../../utils/date')
 const api = require('../../utils/api')
 
-function buildCellStyle(openids, colors) {
-  if (!openids.length) return 'background:#E7EDE9;'
-  var palette = openids.map(function (id) { return colors[id] || '#9AAEA3' })
-  if (palette.length === 1) return 'background:' + palette[0] + ';'
-  var step = 100 / palette.length
-  return 'background:linear-gradient(to bottom,' + palette.map(function (color, i) {
-    return color + ' ' + (i * step) + '% ' + ((i + 1) * step) + '%'
-  }).join(',') + ');'
-}
+const { buildCellStyle } = require('../../utils/group-calendar')
+const { normalizeColor, colorTaken, colorInk } = require('../../utils/color')
 
 Page({
   data: {
     group: {}, myGroupsList: [], year: 0, month: 0, today: '',
     calendar: [], groupCheckins: {}, colorMap: {}, kingOpenid: '', kingName: '',
-    myOpenid: '', myAvatar: '', myNickname: '', myColor: '#00C853',
+    myInk: '#14362A', myOpenid: '', myAvatar: '', myNickname: '', myColor: '#00C853',
     inviteCodeInput: '', newGroupName: '', groupNameInput: '',
+    showColorWheel: false, colorSaving: false, occupiedColors: [],
     showProfileModal: false, showSwitchModal: false, showInviteModal: false,
     showCreateModal: false, showRenameModal: false, showMemberModal: false, viewingMember: {},
     colorPalette: ['#00C853', '#00B8D4', '#2979FF', '#AA00FF', '#FF2D78', '#FF1744', '#FF6D00', '#FFAB00']
@@ -60,7 +54,7 @@ Page({
     this._checkinRequest = (this._checkinRequest || 0) + 1
     if (!group) {
       this.setData({ group: {}, colorMap: {}, groupCheckins: {}, calendar: [], kingOpenid: '', kingName: '',
-        myOpenid: openid || '', myAvatar: '', myNickname: '', myColor: '#00C853',
+        showColorWheel: false, occupiedColors: [], myInk: '#14362A', myOpenid: openid || '', myAvatar: '', myNickname: '', myColor: '#00C853',
         showProfileModal: false, showRenameModal: false, showInviteModal: false, showMemberModal: false })
       if (this._visible !== false) wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: '#0E5B3C' })
       return
@@ -79,11 +73,12 @@ Page({
     var colors = {}
     members.forEach(function (m) { colors[m.openid] = m.color })
     this.setData({
-      group: Object.assign({}, group, { members: members }), myOpenid: openid,
+      group: Object.assign({}, group, { members: members }), myOpenid: openid, myInk: colorInk(me.color),
       myAvatar: me.avatar && me.avatar.indexOf('cloud://') !== 0 ? me.avatar : '', myNickname: me.nickname || '', myColor: me.color || '#00C853',
+      occupiedColors: members.filter(function(m){return m.openid !== openid}).map(function(m){return m.color}),
       colorMap: colors, groupCheckins: {}, kingOpenid: '', kingName: ''
     })
-    if (this._visible !== false) wx.setNavigationBarColor({ frontColor: '#ffffff', backgroundColor: this.data.myColor })
+    if (this._visible !== false) wx.setNavigationBarColor({ frontColor: this.data.myInk === '#FFFFFF' ? '#ffffff' : '#000000', backgroundColor: this.data.myColor })
     this.renderCalendar()
     this.ensureInviteCode(group)
     this.loadAvatars(group)
@@ -232,7 +227,7 @@ Page({
     var d = this.data
     this.setData({ calendar: monthCells(d.year, d.month).map(function (cell) {
       return Object.assign({}, cell, { isToday: cell.date === d.today,
-        cellStyle: cell.isEmpty ? 'background:transparent;' : buildCellStyle(d.groupCheckins[cell.date] || [], d.colorMap) })
+        cellStyle: cell.isEmpty ? 'background:transparent;' : buildCellStyle(d.groupCheckins[cell.date] || [], d.group.members || []) })
     }) })
   },
   changeMonth: function (offset) {
@@ -300,12 +295,30 @@ Page({
 
   updateProfile: function (field, value) {
     if (field === 'nickname' && (!value.trim() || value.trim().length > 10)) { wx.showToast({ title: '名字需为1至10个字符', icon: 'none' }); return }
+    if (field === 'color') {
+      value = normalizeColor(value)
+      if (!value) return
+      if (colorTaken(this.data.group.members, this.data.myOpenid, value)) { wx.showToast({ title: '主题颜色已被选择', icon: 'none' }); return }
+    }
     var that = this, groupId = this.data.group._id
     return this.runAction(async function () {
-      await api.call('updateMember', { groupId: groupId, field: field, value: value })
+      try { await api.call('updateMember', { groupId: groupId, field: field, value: value }) }
+      catch (err) {
+        if (field === 'color' && /这个颜色已被其他成员使用/.test(err.message || err.errMsg || '')) await that.loadMyGroup(groupId)
+        throw err
+      }
       await that.loadMyGroup(groupId)
+      if (field === 'color') that.setData({ showColorWheel: false })
       wx.showToast({ title: '已保存', icon: 'success' })
     }, '保存')
+  },
+  openColorWheel: function () { this.setData({ showColorWheel: true }) },
+  closeColorWheel: function () { if (!this._mutating) this.setData({ showColorWheel: false }) },
+  confirmWheelColor: async function (e) {
+    if (this._mutating) return
+    this.setData({ colorSaving: true })
+    try { await this.updateProfile('color', e.detail.color) }
+    finally { this.setData({ colorSaving: false }) }
   },
   onChooseAvatar: function (e) {
     var that = this, groupId = this.data.group._id
@@ -326,7 +339,7 @@ Page({
   },
   chooseColor: function (e) {
     var color = e.currentTarget.dataset.color
-    if (color !== this.data.myColor) return this.updateProfile('color', color)
+    if (normalizeColor(color) !== normalizeColor(this.data.myColor)) return this.updateProfile('color', color)
   },
   openGroupNameModal: function () { this.setData({ showRenameModal: true, groupNameInput: this.data.group.name || '' }) },
   closeRenameModal: function () { this.setData({ showRenameModal: false }) },

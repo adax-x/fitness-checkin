@@ -21,3 +21,6 @@
   padding: 0 30rpx; border: 1rpx solid #E5EDE8; border-radius: 999rpx;
   background: #F5F8F6; color: #14362A; font-size: 28rpx; line-height: 88rpx; text-align: center;
 }
+
+.wheel-entry { display:flex;align-items:center;justify-content:center;gap:14rpx;padding:16rpx 20rpx;border-radius:999rpx;background:#F0F5F2;color:#496355;font-size:24rpx;margin:8rpx auto 22rpx; }
+.wheel-icon { width:38rpx;height:38rpx;border-radius:50%;background:conic-gradient(#FF1744,#FFAB00,#00C853,#00B8D4,#2979FF,#AA00FF,#FF1744);border:3rpx solid #fff; }

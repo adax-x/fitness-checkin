@@ -22,6 +22,10 @@ function createClient(runtime) {
     data = data || {}
     var name = action === 'create' || action === 'updateGroupName' ? data.name : action === 'updateMember' && data.field === 'nickname' ? data.value : undefined
     if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 10)) throw new Error('名字需为1至10个字符')
+    if (action === 'updateMember' && data.field === 'color') {
+      if (typeof data.value !== 'string' || !/^#[0-9a-f]{6}$/i.test(data.value)) throw new Error('颜色不合法')
+      data = Object.assign({}, data, { value: data.value.toUpperCase() })
+    }
     var identity = await backend()
     if (action === 'whoami') return identity
     var result

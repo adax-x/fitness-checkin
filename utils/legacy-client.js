@@ -188,6 +188,12 @@ function createLegacyClient(runtime, raw) {
       var group = groups.find(function (g) { return g._id === data.groupId })
       if (group && group.creator === openid && group.members.length > 1) throw new Error('当前云端尚未支持解散小组，未执行退出')
     }
+    if (action === 'updateMember' && data.field === 'color') {
+      var list = (await raw('myGroups')).groups || []
+      var current = list.find(function(g){return g._id === data.groupId})
+      if (!current || !current.members.some(function(m){return m.openid === openid})) throw new Error('你不是该小组成员')
+      if (current.members.some(function(m){return m.openid !== openid && (m.color || '').toUpperCase() === data.value.toUpperCase()})) throw new Error('这个颜色已被其他成员使用')
+    }
     return raw(action, data)
   }
   return { call: call }

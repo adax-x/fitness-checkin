@@ -10,7 +10,7 @@
   </view>
 
   <block wx:if="{{group._id}}">
-    <view class="g-summary" style="background:{{myColor}};">
+    <view class="g-summary" style="background:{{myColor}};color:{{myInk}};">
       <view class="g-head">
         <view class="g-name" bindtap="openGroupNameModal">{{group.name}} ✎</view>
         <view class="g-switch" bindtap="openSwitchModal">管理小组 ›</view>
@@ -60,7 +60,7 @@
       <view class="king-banner" wx:if="{{kingOpenid}}">🏆 本月健身王：{{kingName}}</view>
     </view>
 
-    <view class="invite-btn" bindtap="openInviteModal" style="background:{{myColor}};border-color:{{myColor}};color:#fff;">邀请好友加入</view>
+    <view class="invite-btn" bindtap="openInviteModal" style="background:{{myColor}};border-color:{{myColor}};color:{{myInk}};">邀请好友加入</view>
   </block>
 </view>
 
@@ -81,6 +81,7 @@
           style="background:{{item}};"
           data-color="{{item}}" bindtap="chooseColor"></view>
   </view>
+  <view class="wheel-entry" bindtap="openColorWheel"><view class="wheel-icon"></view><text>圆形色轮 · 自定义颜色</text></view>
   <view class="modal-btn-primary" bindtap="closeProfileModal" style="background:{{myColor}};">完成</view>
 </view>
 
@@ -164,3 +165,5 @@
   </view>
   <view class="modal-btn-ghost" bindtap="closeMemberModal">关闭</view>
 </view>
+
+<color-wheel wx:if="{{showColorWheel}}" color="{{myColor}}" title="我的小组颜色" occupied="{{occupiedColors}}" busy="{{colorSaving}}" bind:confirm="confirmWheelColor" bind:cancel="closeColorWheel" />

@@ -188,3 +188,12 @@ test('server enforces the ten-character cap for group names and nicknames',async
   ])await assert.rejects(run(event,'owner'),/不合法/)
   await run({action:'updateGroupName',groupId:'g',name:'1234567890'},'owner')
 })
+
+
+test('custom hex colors are supported; conflicts ignore case and invalid styles are rejected',async()=>{
+  const {run,db}=setup([member('owner'),member('friend','#aabbcc')])
+  await assert.rejects(run({action:'updateMember',groupId:'g',field:'color',value:'#AABBCC'},'owner'),/已被其他成员使用/)
+  for(const value of ['red','#fff','#123456;display:none',null])await assert.rejects(run({action:'updateMember',groupId:'g',field:'color',value},'owner'),/颜色不合法/)
+  await run({action:'updateMember',groupId:'g',field:'color',value:'#A37FD9'},'owner')
+  assert.equal(db.table('groups').get('g').members[0].color,'#A37FD9')
+})
