@@ -81,7 +81,7 @@
           style="background:{{item}};"
           data-color="{{item}}" bindtap="chooseColor"></view>
   </view>
-  <view class="wheel-entry" bindtap="openColorWheel"><view class="wheel-icon"></view><text>圆形色轮 · 自定义颜色</text></view>
+  <view class="wheel-entry" bindtap="openColorWheel"><view class="wheel-icon"></view><text>自定义颜色</text></view>
   <view class="modal-btn-primary" bindtap="closeProfileModal" style="background:{{myColor}};">完成</view>
 </view>
 

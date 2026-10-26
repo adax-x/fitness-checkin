@@ -26,7 +26,7 @@
           class="theme-dot {{themeKey===item.key?'on':''}}"
           style="background:{{item.deep}};"
           data-key="{{item.key}}" bindtap="switchTheme"></view>
-    <view class="wheel-entry theme-wheel {{themeKey === 'custom' ? 'on' : ''}}" bindtap="openColorWheel" aria-role="button" aria-label="圆形色轮选色"><view class="wheel-icon"></view></view>
+    <view class="theme-dot theme-wheel {{themeKey === 'custom' ? 'on' : ''}}" bindtap="openColorWheel" aria-role="button" aria-label="自定义颜色"></view>
   </view>
 
   <view class="panel">
