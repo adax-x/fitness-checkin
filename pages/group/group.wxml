@@ -16,22 +16,24 @@
         <view class="g-switch" bindtap="openSwitchModal">管理小组 ›</view>
       </view>
       <view class="g-member-count">{{group.members.length}} / 6 人 · 点头像改资料</view>
-      <view class="g-members">
-        <view wx:for="{{group.members}}" wx:key="openid" class="g-member" data-openid="{{item.openid}}" data-member="{{item}}" bindtap="onMemberTap">
-          <view class="g-avatar-wrap">
-            <view wx:if="{{item.openid === myOpenid}}" class="g-avatar-plain">
-              <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
-              <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
+      <scroll-view class="g-members-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
+        <view class="g-members">
+          <view wx:for="{{group.members}}" wx:key="openid" class="g-member" data-openid="{{item.openid}}" data-member="{{item}}" bindtap="onMemberTap">
+            <view class="g-avatar-wrap">
+              <view wx:if="{{item.openid === myOpenid}}" class="g-avatar-plain">
+                <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
+                <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
+              </view>
+              <view wx:else class="g-avatar-ring" style="border-color:{{item.color}};">
+                <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
+                <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
+              </view>
+              <view wx:if="{{kingOpenid === item.openid && kingOpenid}}" class="king-crown">👑</view>
             </view>
-            <view wx:else class="g-avatar-ring" style="border-color:{{item.color}};">
-              <image wx:if="{{item.avatar}}" src="{{item.avatar}}" class="g-avatar" mode="aspectFill"></image>
-              <view wx:else class="g-avatar g-avatar-fallback">{{item.nickname ? item.nickname[0] : '?'}}</view>
-            </view>
-            <view wx:if="{{kingOpenid === item.openid && kingOpenid}}" class="king-crown">👑</view>
+            <view class="g-name-text">{{item.nickname || ('成员' + (index+1))}}</view>
           </view>
-          <view class="g-name-text">{{item.nickname || ('成员' + (index+1))}}</view>
         </view>
-      </view>
+      </scroll-view>
     </view>
 
     <view class="panel">

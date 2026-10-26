@@ -23,8 +23,15 @@
 .g-name { font-size: 32rpx; font-weight: 800; }
 .g-switch { font-size: 24rpx; opacity: .9; padding: 8rpx 16rpx; background: rgba(255,255,255,.15); border-radius: 999rpx; }
 .g-member-count { font-size: 22rpx; opacity: .85; margin-top: 6rpx; }
-.g-members { display: flex; flex-wrap: wrap; gap: 20rpx; margin-top: 20rpx; }
-.g-member { display: flex; flex-direction: column; align-items: center; gap: 6rpx; }
+.g-members-scroll { width: 100%; margin-top: 6rpx; white-space: nowrap; }
+.g-members {
+  display: inline-flex; flex-wrap: nowrap; gap: 20rpx;
+  padding: 14rpx 14rpx 4rpx 0; vertical-align: top;
+}
+.g-member {
+  display: flex; flex: 0 0 104rpx; width: 104rpx;
+  flex-direction: column; align-items: center; gap: 6rpx;
+}
 .g-avatar-wrap { position: relative; }
 .g-avatar-ring {
   width: 96rpx; height: 96rpx; border-radius: 50%;
@@ -45,7 +52,10 @@
   display: flex; align-items: center; justify-content: center;
   color: #0E5B3C; font-weight: 800; font-size: 32rpx;
 }
-.g-name-text { font-size: 20rpx; opacity: .95; }
+.g-name-text {
+  width: 100%; font-size: 20rpx; opacity: .95; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .king-crown { position: absolute; top: -12rpx; right: -12rpx; font-size: 28rpx; }
 
 .invite-btn {
